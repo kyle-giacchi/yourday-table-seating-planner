@@ -5,13 +5,16 @@
 ## Before editing
 
 1. **Read [docs/invariants.md](docs/invariants.md) first.** It's a one-page list of non-obvious rules that will break things silently if violated (context provider order, single-selection invariant, coordinate systems, layer-wrapper pattern, single-write-path persistence, party-name matching, drag-payload contract, etc.).
+
 ## Verifying changes
 
 Default check before reporting done (fast, no browser):
 
 ```
-npm run typecheck && npm run lint && npm run test -- --run
+npm run check
 ```
+
+`check` = `format:check` + `typecheck` + `lint` + `test --run` (what CI runs, minus build). A pre-push hook (`.githooks/`, wired by `npm install`) runs it too.
 
 - **Don't run Playwright (`test:e2e`) or drive a browser by default.** Only when the user asks, or for visual/pointer behavior jsdom can't cover (canvas clipping, drag feel) — and then say so instead of doing it silently.
 - `npm run test` alone is watch mode and never exits — always pass `-- --run`.
@@ -52,4 +55,4 @@ For contributor workflow + CI gates, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Project pivot context
 
-Earlier versions had a Cloudflare Workers backend (auth, D1, Stripe). Everything backend-related was deleted in commit `8c1513b` when the app went standalone. Don't re-introduce `useAuth`, `isPaid`, `HybridRepository`, or `functions/` patterns — git history preserves the implementation if anyone wants to fork a hosted version.
+Backend (auth, D1, Stripe) was deleted in `8c1513b`; the app is standalone. Git history has the old code.

@@ -4,7 +4,7 @@ import { parseTableDimensions } from '@/components/seating/utils/dimensionParser
 import { useSeating } from '@/hooks/useSeating';
 import { getPartyColor } from '@/utils/partyColor';
 import { startGuestDrag } from '@/utils/dragUtils';
-import { parseDragData } from '@/types/dragDrop';
+import { parseDragData, reorderPartyName } from '@/types/dragDrop';
 import { previewPartyBlock } from '@/utils/seatingModel';
 import { CapacityPill } from './CapacityPill';
 import { SplitPartyModal } from '@/components/common/SplitPartyModal';
@@ -285,7 +285,7 @@ export const TableVisualCard = ({ table, onDrop, onDragOver }: TableVisualCardPr
     setHoveredSeatIndex(null);
     setDragDepth(0);
     const data = parseDragData(e.dataTransfer.getData('application/json'));
-    const partyName = data?.sourceTableId === table.id ? data.partyName : undefined;
+    const partyName = reorderPartyName(data, table.id);
     // Cross-table or from-panel drop — defer to card-level assign logic
     if (!partyName) return onDrop(e, table.id);
 

@@ -6,6 +6,20 @@ import tseslint from 'typescript-eslint';
 import eslintComments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import prettier from 'eslint-config-prettier';
 
+// Mechanical invariants (docs/invariants.md �5, �6, �9) as lint rules.
+const noRawLocalStorage = {
+  selector: "Identifier[name='localStorage']",
+  message: 'Use safeLocalStorage from src/lib/safeStorage.ts (invariant 6).',
+};
+const noRawSetData = {
+  selector: "CallExpression[callee.property.name='setData']",
+  message: 'Start drags via startGuestDrag / startPartyDrag in dragUtils.ts (invariant 9).',
+};
+const noRepoWrites = {
+  selector: 'CallExpression[callee.property.name=/^(saveAppData|importConfiguration)$/]',
+  message: 'Persist via useAppData() / the project store, not the repository (invariant 5).',
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -77,6 +91,21 @@ export default tseslint.config(
 
       // --- Console hygiene (prod build strips all but error; lint enforces it) ---
       'no-console': ['warn', { allow: ['error', 'warn'] }],
+      'no-restricted-syntax': ['error', noRawLocalStorage, noRawSetData],
+    },
+  },
+  {
+    files: ['src/lib/safeStorage.ts'],
+    rules: { 'no-restricted-syntax': ['error', noRawSetData] },
+  },
+  {
+    files: ['src/utils/dragUtils.ts'],
+    rules: { 'no-restricted-syntax': ['error', noRawLocalStorage] },
+  },
+  {
+    files: ['src/components/**/*.{ts,tsx}', 'src/pages/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error', noRawLocalStorage, noRawSetData, noRepoWrites],
     },
   },
   // Page containers + top-level panels legitimately branch on mode / stage /
@@ -101,6 +130,7 @@ export default tseslint.config(
       'react-hooks/exhaustive-deps': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
       'no-console': 'off',
+      'no-restricted-syntax': 'off',
       complexity: 'off',
       'react-refresh/only-export-components': 'off',
     },

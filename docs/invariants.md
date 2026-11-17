@@ -64,7 +64,9 @@ The project store (`src/services/projectStore.ts`, owned by `AppDataProvider`) i
 
 - Export and import go through `useAppData().exportJson()` / `importJson()`: both flush first, and a successful import reloads memory so a stale pending save can't overwrite it.
 - Anything that wipes localStorage wholesale must call `discardPending()` first, or the unload flush writes the old project back.
-- Never call `defaultRepository.saveAppData` / `importConfiguration` from components.
+- Color theme and meal options are per-device preferences under their own keys (`COLOR_THEME_KEY`, `MEAL_OPTIONS_KEY`); their providers write them directly via `defaultRepository`, outside the project store. Import restores the theme only.
+- Load and import share `normalizeAppData` in `DataRepository.ts`; demo fixtures live in `src/services/demoData.ts`.
+- Never call `defaultRepository.saveAppData` / `importConfiguration` from components (lint-enforced).
 
 → [architecture.md](architecture.md) §Data Flow · `src/contexts/AppDataProvider.tsx`
 
@@ -72,7 +74,7 @@ The project store (`src/services/projectStore.ts`, owned by `AppDataProvider`) i
 
 All `localStorage` keys live in `src/lib/storageKeys.ts`. Don't inline new keys in components — collisions are silent, and a central registry is the only way to audit what gets persisted.
 
-Always read/write through `safeLocalStorage` (in `src/lib/safeStorage.ts`), never raw `localStorage`. The wrapper guards against SSR + quota errors.
+Always read/write through `safeLocalStorage` (in `src/lib/safeStorage.ts`), never raw `localStorage` (lint-enforced). The wrapper guards against SSR + quota errors.
 
 ## 7. safeLocalStorage + JSON primitives
 
@@ -97,14 +99,16 @@ All downstream party utilities (`getPartyAssignmentStatus`, `getEnhancedPartiesF
 
 ## 9. Drag-and-drop data contract
 
-Drag payloads go through a typed `DragData` union in `src/types/dragDrop.ts`:
+Drag payloads go through a typed `DragData` union in `src/types/dragDrop.ts` (`encodeDragData` / `parseDragData` / `reorderPartyName` live beside it):
 
 ```typescript
 { type: 'guest', guestId, sourceTableId?, partyName? }
 { type: 'party', partyName, partySize?, sourceTableId? }
 ```
 
-Always start drags via the helpers in `src/utils/dragUtils.ts` (`startGuestDrag`, `startPartyDrag`). Never set `dataTransfer.setData` directly — the drop handler reads only `application/json` and can't validate an ad-hoc payload. (`text/plain` is still set, for browsers that refuse a drag without it; nothing reads it.)
+Always start drags via the helpers in `src/utils/dragUtils.ts` (`startGuestDrag`, `startPartyDrag`). Never set `dataTransfer.setData` directly (lint-enforced) — the drop handler reads only `application/json` and can't validate an ad-hoc payload. (`text/plain` is still set, for browsers that refuse a drag without it; nothing reads it.)
+
+Changes to `dragDrop.ts`, `dragUtils.ts`, `TableCard` or `TableVisualCard` need a real-browser drag check (jsdom can't cover it) — ask the user.
 
 `parseDragData(jsonString)` returns the typed value or `null`; handlers should check for `null` before using it.
 
@@ -112,7 +116,7 @@ Every drop onto a table and every "assign to table" menu goes through `useTableA
 
 ## 10. Demo data replaces state
 
-`loadDemoData()` in `SeatingDataContext` **overwrites** tables and guests with the `DEMO_*` fixtures in `DataRepository.ts`. Assets are **not** reset — they survive the load. There is no confirmation, no undo, no merge. Only call it from the homepage's "Try it with Demo Data" entry point — wiring it to any other button will silently wipe real projects.
+`loadDemoData()` in `SeatingDataContext` **overwrites** tables and guests with the `DEMO_*` fixtures in `demoData.ts`. Assets are **not** reset — they survive the load. There is no confirmation, no undo, no merge. Only call it from the homepage's "Try it with Demo Data" entry point — wiring it to any other button will silently wipe real projects.
 
 ## 11. Guest import is pure
 
@@ -136,7 +140,11 @@ Rule of thumb: if a handler only uses a stable ref and a few simple values, drop
 
 Production (via `oxc.pure`) strips `console.log`, `console.debug`, `console.info`, `console.warn`. Only `console.error` survives. ESLint's `no-console` enforces the same: only `error` and `warn` are allowed in source. Don't rely on `console.log` for anything user-observable in production.
 
-## 15. Test harness quirks
+## 15. TypeScript is pinned to 6.x
+
+`typescript-eslint` doesn't support TypeScript 7, so a major bump breaks `npm run lint`. Keep `typescript` on `^6` until it does; run `npm run check` after any dependency update.
+
+## 16. Test harness quirks
 
 - jsdom has no `ResizeObserver` — tests that mount the canvas or room-setup wizard must stub it (see `RoomAssetFlow.test.tsx` `beforeAll`).
 - The async `dragUtils.test.ts` emits a harmless jsdom `NotFoundError` during teardown; known noise, not a regression.

@@ -41,7 +41,6 @@ export const guestsForMove = (model: SeatingModel, data: DragData): Guest[] => {
     );
     return guest ? [guest] : [];
   }
-  if (!data.partyName) return [];
   const pool = data.sourceTableId
     ? (model.tables.find((t) => t.id === data.sourceTableId)?.guests ?? [])
     : model.unassignedGuests;

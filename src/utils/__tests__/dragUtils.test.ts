@@ -47,7 +47,6 @@ describe('dragUtils', () => {
       expect(json).toEqual({
         type: 'guest',
         guestId: 'guest-42',
-        guestName: 'Alice Smith',
       });
 
       expect(dt.setDragImage).toHaveBeenCalledTimes(1);

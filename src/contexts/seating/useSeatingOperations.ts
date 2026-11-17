@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import type { Table, Guest } from '@/types/seating';
 import { getNextTableNumber } from '@/utils/tableNumberUtils';
-import { DEMO_TABLES, DEMO_UNASSIGNED_GUESTS } from '@/services/DataRepository';
+import { DEMO_TABLES, DEMO_UNASSIGNED_GUESTS } from '@/services/demoData';
 import {
   canonicalPartyName,
   moveGuests as moveGuestsInModel,
@@ -176,7 +176,12 @@ const useAssignmentMutations = (refs: EntityRefs, dispatch: EntityDispatchers) =
     [updateTableEntity, tablesRef],
   );
 
-  return { moveGuests, removeGuestFromTable, removePartyFromTable, reorderPartyInTable };
+  return {
+    moveGuests,
+    removeGuestFromTable,
+    removePartyFromTable,
+    reorderPartyInTable,
+  };
 };
 
 const useDemoDataLoader = (dispatch: EntityDispatchers) => {

@@ -6,7 +6,7 @@ import { useSeating } from '@/hooks/useSeating';
 import type { TableDisplayMode } from './DisplayModeToggle';
 import { CapacityPill } from './CapacityPill';
 import { startGuestDrag, startPartyDrag } from '@/utils/dragUtils';
-import { parseDragData } from '@/types/dragDrop';
+import { parseDragData, reorderPartyName } from '@/types/dragDrop';
 import { partyInsertIndex, previewPartyBlock } from '@/utils/seatingModel';
 import { getPartyColor } from '@/utils/partyColor';
 import { SplitPartyModal } from '@/components/common/SplitPartyModal';
@@ -320,12 +320,13 @@ const useReorderHandlers = (args: ReorderHandlerArgs) => {
 
   const handleSeatRowDrop = (seatIdx: number, e: React.DragEvent) => {
     const data = parseDragData(e.dataTransfer.getData('application/json'));
-    if (!data || data.sourceTableId !== table.id || !data.partyName) return;
+    const partyName = reorderPartyName(data, table.id);
+    if (!partyName) return;
     e.preventDefault();
     e.stopPropagation();
     setHoveredSeatIndex(null);
     setDragDepth(0);
-    tryReorderToIndex(data.partyName, seatIdx);
+    tryReorderToIndex(partyName, seatIdx);
   };
 
   const handlePartyRowDragOver = (targetPartyName: string, e: React.DragEvent) => {
@@ -340,7 +341,6 @@ const useReorderHandlers = (args: ReorderHandlerArgs) => {
     if (
       !data ||
       data.type !== 'party' ||
-      !data.partyName ||
       data.sourceTableId !== table.id ||
       samePartyName(data.partyName, targetPartyName)
     ) {
@@ -362,7 +362,7 @@ const useReorderHandlers = (args: ReorderHandlerArgs) => {
 
   const handlePartyListDrop = (e: React.DragEvent) => {
     const data = parseDragData(e.dataTransfer.getData('application/json'));
-    if (!data || data.type !== 'party' || !data.partyName || data.sourceTableId !== table.id) {
+    if (data?.type !== 'party' || data.sourceTableId !== table.id) {
       return;
     }
     e.preventDefault();
