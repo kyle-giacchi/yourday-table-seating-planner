@@ -2,10 +2,10 @@
 
 ## Feature Ideas
 
-- **Undo/redo functionality** — track state changes for reversible operations (an `UndoContext` scaffold exists; not yet wired through)
-- **PDF export of layouts** — generate printable room layout documents
-- **Template system** — common venue layouts as starting points
-- **Progressive Web App** — offline-first with service worker
+- **Fit-to-page printing** — the seating page prints at a fixed 80% zoom (`src/index.css` print block); a wide canvas can clip
+- **Auto-seating from seating rules** — rules (`Guest.rules`) only flag violations today
+- **Event switcher dialogs** — rename/create use `window.prompt`; swap for shadcn dialogs
+- **Reset UI selection on event switch** — `UIStateProvider` keeps stale selected ids until the next click
 - **Real-time collaboration** — would require a backend (deliberately out of scope for the open-source client-only version)
 
 ## Testing

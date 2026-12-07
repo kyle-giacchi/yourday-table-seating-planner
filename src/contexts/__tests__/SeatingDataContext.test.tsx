@@ -1,30 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React from 'react';
+import { AppDataProvider } from '@/contexts/AppDataProvider';
 import { SeatingDataProvider } from '@/contexts/SeatingDataProvider';
 import { useSeatingData } from '@/contexts/SeatingDataContext';
-import { createMockGuest, createMockTable } from '@/test/helpers';
+import { createMockGuest, createMockTable, seedAppData } from '@/test/helpers';
 import type { Table, Guest } from '@/types/seating';
-
-const mockUpdateSeatingSlice = vi.fn();
 
 let mockInitialTables: Table[] = [];
 let mockInitialGuests: Guest[] = [];
 
-vi.mock('@/contexts/AppDataContext', () => ({
-  useAppData: () => ({
-    initialTables: mockInitialTables,
-    initialGuests: mockInitialGuests,
-    latestTables: mockInitialTables,
-    latestGuests: mockInitialGuests,
-    updateSeatingSlice: mockUpdateSeatingSlice,
-    dataVersion: 0,
-  }),
-}));
-
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <SeatingDataProvider>{children}</SeatingDataProvider>
-);
+const wrapper = ({ children }: { children: React.ReactNode }) => {
+  seedAppData(mockInitialTables, mockInitialGuests);
+  return (
+    <AppDataProvider>
+      <SeatingDataProvider>{children}</SeatingDataProvider>
+    </AppDataProvider>
+  );
+};
 
 describe('SeatingDataContext', () => {
   beforeEach(() => {
@@ -146,7 +139,7 @@ describe('SeatingDataContext', () => {
     expect(result.current.seatingData.tables[0].guests).toHaveLength(0);
   });
 
-  it('assignGuestToTable moves guest to table', () => {
+  it('moveGuests moves guest to table', () => {
     const guest = createMockGuest({ id: 'g1' });
     const table = createMockTable({ id: 't1' });
     mockInitialGuests = [guest];
@@ -155,7 +148,7 @@ describe('SeatingDataContext', () => {
     const { result } = renderHook(() => useSeatingData(), { wrapper });
 
     act(() => {
-      result.current.assignGuestToTable('g1', 't1');
+      result.current.moveGuests(['g1'], 't1');
     });
 
     expect(result.current.seatingData.unassignedGuests).toHaveLength(0);
@@ -163,14 +156,14 @@ describe('SeatingDataContext', () => {
     expect(result.current.seatingData.tables[0].guests[0].id).toBe('g1');
   });
 
-  it('assignGuestToTable no-op for non-existent guest', () => {
+  it('moveGuests no-op for non-existent guest', () => {
     const table = createMockTable({ id: 't1' });
     mockInitialTables = [table];
 
     const { result } = renderHook(() => useSeatingData(), { wrapper });
 
     act(() => {
-      result.current.assignGuestToTable('non-existent', 't1');
+      result.current.moveGuests(['non-existent'], 't1');
     });
 
     expect(result.current.seatingData.tables[0].guests).toHaveLength(0);
@@ -192,7 +185,7 @@ describe('SeatingDataContext', () => {
     expect(result.current.seatingData.unassignedGuests[0].id).toBe('g1');
   });
 
-  it('assignPartyToTable moves all matching guests', () => {
+  it('moveGuests moves several guests at once', () => {
     const g1 = createMockGuest({ id: 'p1', party: 'Smiths', fullName: 'A Smith' });
     const g2 = createMockGuest({ id: 'p2', party: 'Smiths', fullName: 'B Smith' });
     const g3 = createMockGuest({ id: 'p3', party: 'Other', fullName: 'C Other' });
@@ -203,7 +196,7 @@ describe('SeatingDataContext', () => {
     const { result } = renderHook(() => useSeatingData(), { wrapper });
 
     act(() => {
-      result.current.assignPartyToTable('Smiths', 't1');
+      result.current.moveGuests(['p1', 'p2'], 't1');
     });
 
     expect(result.current.seatingData.tables[0].guests).toHaveLength(2);
@@ -211,14 +204,14 @@ describe('SeatingDataContext', () => {
     expect(result.current.seatingData.unassignedGuests[0].party).toBe('Other');
   });
 
-  it('assignPartyToTable no-op for empty party', () => {
+  it('moveGuests no-op for empty list', () => {
     const table = createMockTable({ id: 't1' });
     mockInitialTables = [table];
 
     const { result } = renderHook(() => useSeatingData(), { wrapper });
 
     act(() => {
-      result.current.assignPartyToTable('NonExistent', 't1');
+      result.current.moveGuests([], 't1');
     });
 
     expect(result.current.seatingData.tables[0].guests).toHaveLength(0);
@@ -390,5 +383,54 @@ describe('SeatingDataContext', () => {
       // maxChairs untouched
       expect(result.current.seatingData.tables[0].maxChairs).toBe(1);
     });
+  });
+
+  it('moveGuests twice in one tick composes (reads latest data each time)', () => {
+    const g1 = createMockGuest({ id: 'g1' });
+    const g2 = createMockGuest({ id: 'g2' });
+    mockInitialGuests = [g1, g2];
+    mockInitialTables = [createMockTable({ id: 't1' })];
+    const { result } = renderHook(() => useSeatingData(), { wrapper });
+
+    act(() => {
+      result.current.moveGuests(['g1'], 't1');
+      result.current.moveGuests(['g2'], 't1');
+    });
+
+    expect(result.current.seatingData.tables[0].guests.map((g) => g.id)).toEqual(['g1', 'g2']);
+    expect(result.current.seatingData.unassignedGuests).toHaveLength(0);
+  });
+
+  it('addGuest called in a loop merges "Smith" / "smith" into one party', () => {
+    const { result } = renderHook(() => useSeatingData(), { wrapper });
+    const base = { firstName: 'A', lastName: 'B', mealSelection: 'Chicken' };
+
+    act(() => {
+      result.current.addGuest({ ...base, fullName: 'A Smith', party: 'Smith' });
+      result.current.addGuest({ ...base, fullName: 'B Smith', party: 'smith' });
+    });
+
+    expect(result.current.seatingData.unassignedGuests.map((g) => g.party)).toEqual([
+      'Smith',
+      'Smith',
+    ]);
+  });
+
+  it('importGuests applies adds, updates and seating together', () => {
+    mockInitialTables = [createMockTable({ id: 't1' })];
+    mockInitialGuests = [createMockGuest({ id: 'g1' })];
+    const { result } = renderHook(() => useSeatingData(), { wrapper });
+
+    act(() => {
+      result.current.importGuests({
+        newGuests: [createMockGuest({ id: 'g2' })],
+        updates: [{ id: 'g1', patch: { mealSelection: 'Fish' } }],
+        seats: [{ guestId: 'g2', tableId: 't1' }],
+      });
+    });
+
+    const { tables, unassignedGuests } = result.current.seatingData;
+    expect(tables[0].guests.map((g) => g.id)).toEqual(['g2']);
+    expect(unassignedGuests.map((g) => [g.id, g.mealSelection])).toEqual([['g1', 'Fish']]);
   });
 });

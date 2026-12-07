@@ -14,14 +14,14 @@ TooltipProvider
     ColorThemeProvider
       MealOptionsProvider
         SeatingDataProvider  — tables, guests, ASSETS (slice updaters push up)
-          UndoProvider
+          AssignmentProvider — the one capacity-confirm modal; assign toast carries Undo
             UIStateProvider  — selection, zoom/pan (single-selection invariant)
               RoomProvider   — outline, border, reference scale (slice updater)
 ```
 
-- `AppDataProvider` **must** wrap `SeatingDataProvider` and `RoomProvider` — both push changes up via slice updaters.
+- `AppDataProvider` **must** wrap `SeatingDataProvider` and `RoomProvider` — both read the store snapshot and write via `updateData(fn)` / `updateSettings(fn)`.
 - `SeatingDataProvider` must wrap `UIStateProvider` (selection needs table/asset IDs it references).
-- Don't shuffle without reading the slice-updater wiring in `AppDataProvider.tsx`.
+- Don't shuffle without reading the store wiring in `AppDataProvider.tsx`.
 
 → [architecture.md](architecture.md)
 
@@ -39,9 +39,9 @@ TooltipProvider
 
 Two systems live side by side on the seating canvas:
 
-| Data | Coordinate system |
-|---|---|
-| `table.x`, `table.y`, `asset.x`, `asset.y` | canvas-space **pixels** |
+| Data                                           | Coordinate system             |
+| ---------------------------------------------- | ----------------------------- |
+| `table.x`, `table.y`, `asset.x`, `asset.y`     | canvas-space **pixels**       |
 | `roomOutline.x/y/width/height`, `roomBorder.*` | **percent** of canvas (0–100) |
 
 Mouse events go through `screenToCanvas(clientX, clientY, canvasRect)` in `src/components/seating/utils/coordinates.ts` — always use it instead of computing offsets off a layer wrapper.
@@ -60,9 +60,16 @@ Layer wrappers are `pointer-events-none`; interactive children re-enable with `p
 
 ## 5. Single-write-path persistence
 
-`AppDataProvider` is the **only** writer to localStorage for `AppData`. Slice providers (`SeatingDataProvider`, `RoomProvider`) push updates via `updateSeatingSlice` / `updateAssetsSlice` / `updateSettingsSlice`. A 300 ms debounce coalesces writes.
+The project store (`src/services/projectStore.ts`, owned by `AppDataProvider`) is the **only** writer to localStorage for `AppData`. `SeatingDataProvider` keeps no copy: it reads tables/guests/assets from the store and every operation is `updateData(data => ...)` over the pure `seatingModel` functions, so each op sees the latest data (two ops in one tick compose; a CSV import's `addGuest` loop merges `Smith`/`smith`). `RoomProvider` reads `settings` straight from the store and writes via `updateSettings(fn)`. A 300 ms debounce coalesces writes; `pagehide` / tab-hidden flushes it.
 
-**Closing the tab within the debounce window loses the most recent change.** If a feature needs write durability (e.g. a one-shot action the user won't repeat), call a flush or accept the loss.
+- Export and import go through `useAppData().exportJson()` / `importJson()`: both flush first, and a successful import reloads memory so a stale pending save can't overwrite it.
+- Anything that wipes localStorage wholesale must call `discardPending()` first, or the unload flush writes the old project back. Prefer `resetProject()` (blanks only the active event, undoable) — a wholesale clear deletes every event.
+- **Multiple events.** Each event's `AppData` lives under its own key; the index lists them. The active event id is held per repository instance (per tab) and stays bound until a load, so another tab switching or deleting can't redirect this tab's saves: `saveAppData` refuses an event that is no longer in the index, and the store reloads (dropping that event's pending edit). Event and import writes return success; surface a failure. `switchEvent` / `createEvent` flush first, then `reload()` (undo history resets); deleting the active event drops its pending edit. The last event can't be deleted. Templates (`src/services/templates.ts`) apply only to a project with no tables/assets.
+- Color theme and meal options are per-device preferences under their own keys (`COLOR_THEME_KEY`, `MEAL_OPTIONS_KEY`); their providers write them directly via `defaultRepository`, outside the project store. Import restores the theme only.
+- Load and import share `normalizeAppData` in `DataRepository.ts`; demo fixtures live in `src/services/demoData.ts`.
+- `saveAppData` returns success; the store exposes it as `saveFailed` (StorageBanner warns) and exports its **in-memory** data, never a storage re-read. Any load fallback (parse, version, size, or a slice reset) first copies the raw text to the active event's backup key (`eventBackupKey(id)`, write-once per event: an existing backup is kept) before the next save can overwrite it.
+- Never call `defaultRepository.saveAppData` / `importConfiguration` from components (lint-enforced).
+- Components and pages write seating data through the `useSeatingData()` operations, never raw `updateData` (lint-enforced): the ops carry party-name merging, capacity blocks and table-delete safety.
 
 → [architecture.md](architecture.md) §Data Flow · `src/contexts/AppDataProvider.tsx`
 
@@ -70,7 +77,9 @@ Layer wrappers are `pointer-events-none`; interactive children re-enable with `p
 
 All `localStorage` keys live in `src/lib/storageKeys.ts`. Don't inline new keys in components — collisions are silent, and a central registry is the only way to audit what gets persisted.
 
-Always read/write through `safeLocalStorage` (in `src/lib/safeStorage.ts`), never raw `localStorage`. The wrapper guards against SSR + quota errors.
+Project data: `yourday-events` (index `{ activeId, events }`; absent = one implicit `main` event), `yourday-event-{id}` and `yourday-event-{id}-backup`. `LocalStorageRepository.loadAppData` migrates the pre-events `lovable-seating-app-data` (+ `-backup`) to the `main` event once, removing the old key only after the copy reads back identical, and never overwrites an existing new key.
+
+Always read/write through `safeLocalStorage` (in `src/lib/safeStorage.ts`), never raw `localStorage` (lint-enforced). The wrapper guards against SSR + quota errors.
 
 ## 7. safeLocalStorage + JSON primitives
 
@@ -89,32 +98,42 @@ Only objects hit `validateStorageData`. Break this and coach-mark / first-run fl
 
 Parties group on a normalized key. **Never compare `guest.party` with `===` directly** — use `samePartyName(a, b)` / `partyKey(name)` from `src/utils/partyUtils.ts`. Raw equality treats `"Smith Family"` and `"smith family"` as different parties and splits them across the UI.
 
-All downstream party utilities (`getPartyAssignmentStatus`, `getEnhancedPartiesFromGuests`) already route through `samePartyName`. Keep it that way.
+All downstream party utilities (`getPartyAssignmentStatus`, `getEnhancedPartiesFromGuests`) already route through `samePartyName`. Assign / unassign / reorder / drop-preview transitions live in the pure `src/utils/seatingModel.ts`; `addGuest` and `updateGuest` canonicalize `party` to the casing already in use via `canonicalPartyName`. Add new party logic there, not in components.
 
-→ `src/utils/partyUtils.ts`
+→ `src/utils/partyUtils.ts` · `src/utils/seatingModel.ts`
 
 ## 9. Drag-and-drop data contract
 
-Drag payloads go through a typed `DragData` union in `src/types/dragDrop.ts`:
+Drag payloads go through a typed `DragData` union in `src/types/dragDrop.ts` (`encodeDragData` / `parseDragData` / `reorderPartyName` live beside it):
 
 ```typescript
-{ kind: 'guest', guestId, sourceTableId?, partyName? }
-{ kind: 'party', partyName, size, sourceTableId? }
+{ type: 'guest', guestId, sourceTableId?, partyName? }
+{ type: 'party', partyName, partySize?, sourceTableId? }
 ```
 
-Always start drags via the helpers in `src/utils/dragUtils.ts` (`startGuestDrag`, `startPartyDrag`). Never set `dataTransfer.setData` directly — it skips the `text/plain` fallback consumed by some drop targets, and the drop handler can't validate the payload.
+Always start drags via the helpers in `src/utils/dragUtils.ts` (`startGuestDrag`, `startPartyDrag`). Never set `dataTransfer.setData` directly (lint-enforced) — the drop handler reads only `application/json` and can't validate an ad-hoc payload. (`text/plain` is still set, for browsers that refuse a drag without it; nothing reads it.)
+
+Changes to `dragDrop.ts`, `dragUtils.ts`, `TableCard` or `TableVisualCard` need a real-browser drag check (jsdom can't cover it): run `npm run test:e2e:drag` and extend `tests/e2e/functional/drag-reorder.spec.ts` when you add a drag path.
 
 `parseDragData(jsonString)` returns the typed value or `null`; handlers should check for `null` before using it.
 
+Every drop onto a table and every "assign to table" menu goes through `useTableAssignment()` — `dropOnTable(e, tableId)` or `assign(data, tableId)` — backed by `AssignmentProvider`. It owns capacity rules, the single `CapacityModal`, the success toast and undo. Don't render a second `CapacityModal` or call `moveGuests` directly for a user-initiated assign.
+
 ## 10. Demo data replaces state
 
-`loadDemoData()` in `SeatingDataContext` **overwrites** tables, guests, and assets with the `DEMO_*` fixtures in `DataRepository.ts`. There is no confirmation, no undo, no merge. Only call it from the homepage's "Try it with Demo Data" entry point — wiring it to any other button will silently wipe real projects.
+`loadDemoData()` in `SeatingDataContext` **overwrites** tables and guests with the `DEMO_*` fixtures in `demoData.ts`. Assets are **not** reset — they survive the load. There is no confirmation and no merge, but it goes through `updateData`, so Ctrl/Cmd+Z undoes it. Only call it from the homepage's "Try it with Demo Data" entry point — wiring it to any other button will silently wipe real projects.
+
+Undo/redo is app-wide and lives in the project store: a 50-deep stack of previous `AppData` snapshots, pushed by every `update`. Updates within 400 ms of each other share one step (a drag emits one update per pointermove). `reload()` (import, event switch, cross-tab write to the active event) clears the history. Undo/Redo buttons live in `TopNavbar` (every page). Per-device prefs (theme, meal options) are outside the store and not undoable. Keyboard handler: `AppDataProvider`.
 
 ## 11. Guest import is pure
 
-`src/services/guestImportService.ts` has **no side effects** — it parses CSV / Excel to `{ rows, errors }`, and the caller is responsible for persisting via context. Don't add a save inside the service; the test suite relies on its purity and the import flow elsewhere assumes the service is safe to re-run.
+`src/services/guestImportService.ts` has **no side effects** — `processGuestImport` returns the whole change (`newGuests`, `updates`, `seats`: matching by name + party, in-file duplicates, party casing, seating), and the caller applies it once with `importGuests`. Don't re-match or re-decide in the modal. Don't add a save inside the service; the test suite relies on its purity and the import flow elsewhere assumes the service is safe to re-run.
 
-Column detection is fuzzy — `firstName`, `first`, `first_name`, `given name`, etc. all map to the same field. Edit the matcher carefully; regression tests in `__tests__/guestImportService.test.ts` cover common header variants but not all.
+Columns are **positional** (`src/lib/fileUtils.ts`): First, Last, Party, Meal, Table, Allergies, Dietary Notes, RSVP — the same order `guestExportUtils.ts` writes, so export → import round-trips. A header row is detected and skipped, not used for mapping. `processGuestImport` takes the current tables as read-only input to resolve the `Table` column (case-insensitive, trimmed); unmatched names and full tables (at `maxChairs`) leave the guest where they were and are counted in the result.
+
+Declined guests (`rsvpStatus === 'declined'`) stay visible (greyed) but are excluded from totals, meal counts and the unassigned list — filter with `withoutDeclined` / `seatingTotals` from `utils/seatingModel.ts`. `planAssignment` never newly seats a declined guest; unassigning a party still carries them.
+
+**Seat counts** come from `lib/capacityChecker.ts`: `seatsToDraw` (default chairs, plus one per extra guest), `seatsFree` (up to `maxChairs`), `occupancyState`. Don't compare against `table.capacity`; it is a stored field that nothing in the UI changes.
 
 ## 12. React Compiler + manual memoization
 
@@ -132,7 +151,11 @@ Rule of thumb: if a handler only uses a stable ref and a few simple values, drop
 
 Production (via `oxc.pure`) strips `console.log`, `console.debug`, `console.info`, `console.warn`. Only `console.error` survives. ESLint's `no-console` enforces the same: only `error` and `warn` are allowed in source. Don't rely on `console.log` for anything user-observable in production.
 
-## 15. Test harness quirks
+## 15. TypeScript is pinned to 6.x
+
+`typescript-eslint` doesn't support TypeScript 7, so a major bump breaks `npm run lint`. Keep `typescript` on `^6` until it does; run `npm run check` after any dependency update.
+
+## 16. Test harness quirks
 
 - jsdom has no `ResizeObserver` — tests that mount the canvas or room-setup wizard must stub it (see `RoomAssetFlow.test.tsx` `beforeAll`).
 - The async `dragUtils.test.ts` emits a harmless jsdom `NotFoundError` during teardown; known noise, not a regression.

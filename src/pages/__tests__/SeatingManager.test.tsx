@@ -33,17 +33,14 @@ vi.mock('@/components/seating/CanvasToolbar', () => ({
 vi.mock('@/components/seating', () => ({
   SeatingCanvas: () => <div />,
 }));
-vi.mock('@/components/seating/TableEditor', () => ({
+vi.mock('@/components/seating/table-editor/TableEditor', () => ({
   TableEditor: () => <div />,
 }));
 vi.mock('@/hooks/useColumnHeightSync', () => ({
   useColumnHeightSync: vi.fn(),
 }));
-vi.mock('@/hooks/useTableAssignment', () => ({
-  useTableAssignment: () => ({
-    lastAssignment: null,
-    undoLastAssignment: vi.fn(),
-  }),
+vi.mock('@/contexts/AppDataContext', () => ({
+  useAppData: () => ({ canUndo: false, canRedo: false, undo: vi.fn(), redo: vi.fn() }),
 }));
 
 import SeatingManager from '../SeatingManager';

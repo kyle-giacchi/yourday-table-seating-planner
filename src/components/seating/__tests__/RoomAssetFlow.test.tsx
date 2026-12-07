@@ -12,8 +12,10 @@ beforeAll(() => {
   };
 });
 
+import { AppDataProvider } from '@/contexts/AppDataProvider';
+import { seedAppData } from '@/test/helpers';
 import { SeatingDataProvider } from '@/contexts/SeatingDataProvider';
-import { UndoProvider } from '@/contexts/UndoProvider';
+import { AssignmentProvider } from '@/contexts/AssignmentProvider';
 import { UIStateProvider } from '@/contexts/UIStateProvider';
 import { RoomProvider } from '@/contexts/RoomProvider';
 import { AddAssetDropdown } from '@/components/seating/AddAssetDropdown';
@@ -22,33 +24,6 @@ import { SeatingCanvas } from '@/components/seating/SeatingCanvas';
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
-
-const mockUpdateSeatingSlice = vi.fn();
-const mockUpdateAssetsSlice = vi.fn();
-const mockUpdateSettingsSlice = vi.fn();
-
-vi.mock('@/contexts/AppDataContext', () => ({
-  useAppData: () => ({
-    initialTables: [],
-    initialGuests: [],
-    initialAssets: [],
-    latestTables: [],
-    latestGuests: [],
-    latestAssets: [],
-    settings: {
-      backgroundImage: { backgroundImage: null, imageOpacity: 1 },
-      roomOutline: { walls: [], doors: [], windows: [] },
-      isReferenceLocked: false,
-      referenceObject: null,
-      scaleInfo: null,
-    },
-    version: 1,
-    dataVersion: 0,
-    updateSeatingSlice: mockUpdateSeatingSlice,
-    updateAssetsSlice: mockUpdateAssetsSlice,
-    updateSettingsSlice: mockUpdateSettingsSlice,
-  }),
-}));
 
 // useToast is used by AddAssetDropdown — stub it so it doesn't need a Toaster
 vi.mock('@/hooks/use-toast', () => ({
@@ -59,15 +34,20 @@ vi.mock('@/hooks/use-toast', () => ({
 // Provider wrapper
 // ---------------------------------------------------------------------------
 
-const AllProviders = ({ children }: { children: ReactNode }) => (
-  <SeatingDataProvider>
-    <UndoProvider>
-      <UIStateProvider>
-        <RoomProvider>{children}</RoomProvider>
-      </UIStateProvider>
-    </UndoProvider>
-  </SeatingDataProvider>
-);
+const AllProviders = ({ children }: { children: ReactNode }) => {
+  seedAppData();
+  return (
+    <AppDataProvider>
+      <SeatingDataProvider>
+        <AssignmentProvider>
+          <UIStateProvider>
+            <RoomProvider>{children}</RoomProvider>
+          </UIStateProvider>
+        </AssignmentProvider>
+      </SeatingDataProvider>
+    </AppDataProvider>
+  );
+};
 
 // ---------------------------------------------------------------------------
 // Tests

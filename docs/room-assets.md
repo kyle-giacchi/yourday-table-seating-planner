@@ -45,10 +45,9 @@ The schema rejects `NaN`, `Infinity`, empty `id`, and out-of-range rotation. Bou
 
 ```
 AppData.assets[]
-  -> AppDataProvider.updateAssetsSlice()      # debounced save path
-  -> SeatingDataProvider.assetReducer         # useEntityReducer<RoomAsset>
+  -> AppDataProvider.updateData()             # debounced save path
+  -> SeatingDataProvider                      # reads assets from the store
        -> useSeatingOperations: addAsset / updateAsset / removeAsset
-       -> useSeatingSyncEffects: re-init from latestAssets when dataVersion increments
   -> useSeating().assets                      # consumer-facing
 ```
 

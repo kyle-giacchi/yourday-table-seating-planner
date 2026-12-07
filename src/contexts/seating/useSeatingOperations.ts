@@ -1,31 +1,24 @@
-import { useCallback } from 'react';
-import type { Table, Guest } from '@/types/seating';
+import { useMemo } from 'react';
+import type { AppData } from '@/types/appData';
+import type { Table, Guest, RoomAsset } from '@/types/seating';
 import { getNextTableNumber } from '@/utils/tableNumberUtils';
-import { DEMO_TABLES, DEMO_UNASSIGNED_GUESTS } from '@/services/DataRepository';
-import { partyKey } from '@/utils/partyUtils';
-import { clamp } from '@/lib/utils';
+import { DEMO_TABLES, DEMO_UNASSIGNED_GUESTS } from '@/services/demoData';
+import {
+  canonicalPartyName,
+  moveGuests as moveGuestsInModel,
+  reorderPartyBlock,
+  type SeatingModel,
+} from '@/utils/seatingModel';
+import { samePartyName } from '@/utils/partyUtils';
+import type { GuestImportPlan } from '@/services/guestImportService';
 import { generateId } from '@/lib/idGenerator';
-import type { EntityRefs, EntityDispatchers } from './types';
+import { dropRulesTo, removeRule, setRule } from './constraints';
+import { toast } from '@/hooks/use-toast';
 
-/**
- * Return the canonical casing used by any existing guest in the same party
- * (case-insensitively). Falls back to the incoming string unchanged. Keeps
- * `guest.party` consistent so strict-equality filters across the app stay
- * correct without needing case-insensitive compares everywhere.
- */
-const resolvePartyCasing = (incoming: string, guests: Guest[], tables: Table[]): string => {
-  const key = partyKey(incoming);
-  if (!key) return incoming;
-  const match =
-    guests.find((g) => partyKey(g.party) === key) ??
-    tables.flatMap((t) => t.guests).find((g) => partyKey(g.party) === key);
-  return match?.party ?? incoming;
-};
+type NewTable = Omit<Table, 'id' | 'name' | 'tableNumber'>;
+type Update = (fn: (data: AppData) => AppData) => void;
 
-const buildNewTable = (
-  input: Omit<Table, 'id' | 'name' | 'tableNumber'>,
-  tables: Table[],
-): Table => {
+const buildNewTable = (input: NewTable, tables: Table[]): Table => {
   const tableNumber = getNextTableNumber(tables);
   return {
     ...input,
@@ -39,188 +32,156 @@ const buildNewTable = (
   };
 };
 
-const newGuestId = () => generateId('guest');
-
-const useTableMutations = (refs: EntityRefs, dispatch: EntityDispatchers) => {
-  const { tablesRef } = refs;
-  const { addTableEntity, setTableEntities } = dispatch;
-
-  const addTable = useCallback(
-    (table: Omit<Table, 'id' | 'name' | 'tableNumber'>) => {
-      addTableEntity(buildNewTable(table, tablesRef.current));
-    },
-    [addTableEntity, tablesRef],
-  );
-
-  const addTables = useCallback(
-    (tables: Omit<Table, 'id' | 'name' | 'tableNumber'>[]) => {
-      if (tables.length === 0) return;
-      const accumulated: Table[] = [...tablesRef.current];
-      for (const t of tables) {
-        accumulated.push(buildNewTable(t, accumulated));
-      }
-      setTableEntities(accumulated);
-    },
-    [setTableEntities, tablesRef],
-  );
-
-  return { addTable, addTables };
+const capacityBlock = (current: Table, patch: Partial<Table>): string | null => {
+  const n = current.guests.length;
+  const who = `This table has ${n} guest${n === 1 ? '' : 's'}.`;
+  if (typeof patch.maxChairs === 'number' && patch.maxChairs < n) {
+    return `${who} Unassign some before setting max below ${n}.`;
+  }
+  if (typeof patch.defaultChairs === 'number' && patch.defaultChairs < n) {
+    return `${who} Unassign some before setting default below ${n}.`;
+  }
+  return null;
 };
 
-const useGuestMutations = (refs: EntityRefs, dispatch: EntityDispatchers) => {
-  const { tablesRef, guestsRef } = refs;
-  const { addGuestEntity, updateGuestEntity, removeGuestEntity, updateTableEntity } = dispatch;
+/**
+ * Every operation is one `update(data => ...)` against the project store, so it
+ * always reads the latest data: two ops in the same tick compose.
+ */
+export const useSeatingOperations = (update: Update) =>
+  useMemo(() => {
+    // Run a pure model transition; unchanged model (same reference) is a no-op.
+    const mutate = (fn: (model: SeatingModel) => SeatingModel) =>
+      update((d) => {
+        const model: SeatingModel = { tables: d.tables, unassignedGuests: d.guests };
+        const next = fn(model);
+        return next === model ? d : { ...d, tables: next.tables, guests: next.unassignedGuests };
+      });
+    const mapTable = (id: string, fn: (t: Table) => Table) =>
+      mutate((m) => ({ ...m, tables: m.tables.map((t) => (t.id === id ? fn(t) : t)) }));
+    const mapGuests =
+      (fn: (g: Guest) => Guest | null) =>
+      (m: SeatingModel): SeatingModel => ({
+        tables: m.tables.map((t) => ({ ...t, guests: t.guests.flatMap((g) => fn(g) ?? []) })),
+        unassignedGuests: m.unassignedGuests.flatMap((g) => fn(g) ?? []),
+      });
 
-  const addGuest = useCallback(
-    (guest: Omit<Guest, 'id'> | Guest) => {
-      const base: Guest = 'id' in guest ? (guest as Guest) : { ...guest, id: newGuestId() };
-      const canonicalParty = resolvePartyCasing(base.party, guestsRef.current, tablesRef.current);
-      addGuestEntity({ ...base, party: canonicalParty });
-    },
-    [addGuestEntity, guestsRef, tablesRef],
-  );
+    const moveGuests = (guestIds: string[], toTableId: string | null) =>
+      mutate((m) => moveGuestsInModel(m, guestIds, toTableId));
 
-  const removeGuest = useCallback(
-    (guestId: string) => {
-      if (guestsRef.current.some((g) => g.id === guestId)) {
-        removeGuestEntity(guestId);
-        return;
-      }
-      const table = tablesRef.current.find((t) => t.guests.some((g) => g.id === guestId));
-      if (!table) return;
-      updateTableEntity(table.id, {
-        guests: table.guests.filter((g) => g.id !== guestId),
-      } as Partial<Table>);
-    },
-    [removeGuestEntity, updateTableEntity, tablesRef, guestsRef],
-  );
-
-  const updateGuest = useCallback(
-    (id: string, updates: Partial<Guest>) => {
-      if (guestsRef.current.some((g) => g.id === id)) {
-        updateGuestEntity(id, updates);
-        return;
-      }
-      const table = tablesRef.current.find((t) => t.guests.some((g) => g.id === id));
-      if (!table) return;
-      updateTableEntity(table.id, {
-        guests: table.guests.map((g) => (g.id === id ? { ...g, ...updates } : g)),
-      } as Partial<Table>);
-    },
-    [updateGuestEntity, updateTableEntity, tablesRef, guestsRef],
-  );
-
-  const reorderGuestInTable = useCallback(
-    (tableId: string, guestId: string, newIndex: number) => {
-      const table = tablesRef.current.find((t) => t.id === tableId);
-      if (!table) return;
-      const currentIndex = table.guests.findIndex((g) => g.id === guestId);
-      if (currentIndex === -1 || currentIndex === newIndex) return;
-      const reordered = [...table.guests];
-      const [guest] = reordered.splice(currentIndex, 1);
-      reordered.splice(newIndex, 0, guest);
-      updateTableEntity(tableId, { guests: reordered } as Partial<Table>);
-    },
-    [updateTableEntity, tablesRef],
-  );
-
-  return { addGuest, removeGuest, updateGuest, reorderGuestInTable };
-};
-
-const useAssignmentMutations = (refs: EntityRefs, dispatch: EntityDispatchers) => {
-  const { tablesRef, guestsRef } = refs;
-  const { addGuestEntity, removeGuestEntity, updateTableEntity } = dispatch;
-
-  const assignGuestToTable = useCallback(
-    (guestId: string, tableId: string) => {
-      const guest = guestsRef.current.find((g) => g.id === guestId);
-      if (!guest) return;
-      removeGuestEntity(guestId);
-      updateTableEntity(tableId, (table: Table) => ({
-        ...table,
-        guests: [...table.guests, guest],
-      }));
-    },
-    [removeGuestEntity, updateTableEntity, guestsRef],
-  );
-
-  const removeGuestFromTable = useCallback(
-    (guestId: string) => {
-      const table = tablesRef.current.find((t) => t.guests.some((g) => g.id === guestId));
-      if (!table) return;
-      const guest = table.guests.find((g) => g.id === guestId);
-      if (!guest) return;
-      updateTableEntity(table.id, {
-        guests: table.guests.filter((g) => g.id !== guestId),
-      } as Partial<Table>);
-      addGuestEntity(guest);
-    },
-    [updateTableEntity, addGuestEntity, tablesRef],
-  );
-
-  const assignPartyToTable = useCallback(
-    (partyName: string, tableId: string) => {
-      const partyGuests = guestsRef.current.filter((g) => g.party === partyName);
-      if (partyGuests.length === 0) return;
-      const table = tablesRef.current.find((t) => t.id === tableId);
-      if (!table) return;
-      partyGuests.forEach((g) => removeGuestEntity(g.id));
-      updateTableEntity(tableId, {
-        guests: [...table.guests, ...partyGuests],
-      } as Partial<Table>);
-    },
-    [removeGuestEntity, updateTableEntity, tablesRef, guestsRef],
-  );
-
-  const removePartyFromTable = useCallback(
-    (partyName: string, tableId: string) => {
-      const table = tablesRef.current.find((t) => t.id === tableId);
-      if (!table) return;
-      const partyGuests = table.guests.filter((g) => g.party === partyName);
-      if (partyGuests.length === 0) return;
-      updateTableEntity(tableId, {
-        guests: table.guests.filter((g) => g.party !== partyName),
-      } as Partial<Table>);
-      partyGuests.forEach((g) => addGuestEntity(g));
-    },
-    [updateTableEntity, addGuestEntity, tablesRef],
-  );
-
-  const reorderPartyInTable = useCallback(
-    (tableId: string, partyName: string, targetIndex: number) => {
-      const table = tablesRef.current.find((t) => t.id === tableId);
-      if (!table) return;
-      const partyBlock = table.guests.filter((g) => g.party === partyName);
-      if (partyBlock.length === 0) return;
-      const others = table.guests.filter((g) => g.party !== partyName);
-      const target = clamp(targetIndex, 0, others.length);
-      const newGuests = [...others.slice(0, target), ...partyBlock, ...others.slice(target)];
-      updateTableEntity(tableId, { guests: newGuests } as Partial<Table>);
-    },
-    [updateTableEntity, tablesRef],
-  );
-
-  return {
-    assignGuestToTable,
-    removeGuestFromTable,
-    assignPartyToTable,
-    removePartyFromTable,
-    reorderPartyInTable,
-  };
-};
-
-const useDemoDataLoader = (dispatch: EntityDispatchers) => {
-  const { setTableEntities, setGuestEntities } = dispatch;
-  return useCallback(() => {
-    setTableEntities(DEMO_TABLES.map((t) => ({ ...t, guests: t.guests.map((g) => ({ ...g })) })));
-    setGuestEntities(DEMO_UNASSIGNED_GUESTS.map((g) => ({ ...g })));
-  }, [setTableEntities, setGuestEntities]);
-};
-
-export const useSeatingOperations = (refs: EntityRefs, dispatch: EntityDispatchers) => {
-  const tableMutations = useTableMutations(refs, dispatch);
-  const guestMutations = useGuestMutations(refs, dispatch);
-  const assignmentMutations = useAssignmentMutations(refs, dispatch);
-  const loadDemoData = useDemoDataLoader(dispatch);
-  return { ...tableMutations, ...guestMutations, ...assignmentMutations, loadDemoData };
-};
+    return {
+      addTable: (input: NewTable) =>
+        mutate((m) => ({ ...m, tables: [...m.tables, buildNewTable(input, m.tables)] })),
+      addTables: (inputs: NewTable[]) =>
+        mutate((m) => {
+          if (inputs.length === 0) return m;
+          const tables = [...m.tables];
+          for (const t of inputs) tables.push(buildNewTable(t, tables));
+          return { ...m, tables };
+        }),
+      updateTable: (id: string, updates: Partial<Table> | ((table: Table) => Partial<Table>)) => {
+        let blocked = null as string | null; // cast: assigned inside the closure
+        mutate((m) => {
+          const current = m.tables.find((t) => t.id === id);
+          if (!current) return m;
+          const patch = typeof updates === 'function' ? updates(current) : updates;
+          // Capacity below occupant count breaks SeatDots math.
+          blocked = capacityBlock(current, patch);
+          if (blocked) return m;
+          return { ...m, tables: m.tables.map((t) => (t.id === id ? { ...t, ...patch } : t)) };
+        });
+        // Updaters stay pure (CODING_STANDARDS.md); update runs fn synchronously.
+        if (blocked) {
+          toast({ title: "Can't reduce capacity", description: blocked, variant: 'destructive' });
+        }
+      },
+      // Seated guests go back to Unassigned so nobody vanishes from the roster.
+      removeTable: (id: string) => {
+        let n = 0;
+        mutate((m) => {
+          const table = m.tables.find((t) => t.id === id);
+          if (!table) return m;
+          n = table.guests.length;
+          return {
+            tables: m.tables.filter((t) => t.id !== id),
+            unassignedGuests: [...m.unassignedGuests, ...table.guests],
+          };
+        });
+        if (n > 0) {
+          toast({
+            title: 'Table deleted',
+            description: `${n} guest${n === 1 ? ' was' : 's were'} moved to Unassigned.`,
+          });
+        }
+      },
+      addGuest: (guest: Omit<Guest, 'id'> | Guest) =>
+        mutate((m) => {
+          const base: Guest = 'id' in guest ? guest : { ...guest, id: generateId('guest') };
+          const party = canonicalPartyName(base.party, m);
+          return { ...m, unassignedGuests: [...m.unassignedGuests, { ...base, party }] };
+        }),
+      // One update for the whole file: one undo step.
+      importGuests: ({ newGuests, updates, seats }: GuestImportPlan) =>
+        mutate((m) => {
+          if (newGuests.length === 0 && updates.length === 0) return m;
+          const patches = new Map(updates.map((u) => [u.id, u.patch]));
+          const patched = mapGuests((g) => ({ ...g, ...patches.get(g.id) }))(m);
+          return seats.reduce((next, s) => moveGuestsInModel(next, [s.guestId], s.tableId), {
+            ...patched,
+            unassignedGuests: [...patched.unassignedGuests, ...newGuests],
+          });
+        }),
+      removeGuest: (id: string) =>
+        mutate((m) => dropRulesTo(mapGuests((g) => (g.id === id ? null : g))(m), id)),
+      setGuestRule: (a: string, b: string, type: 'apart' | 'together') =>
+        mutate((m) => setRule(m, a, b, type)),
+      removeGuestRule: (a: string, b: string) => mutate((m) => removeRule(m, a, b)),
+      updateGuest: (id: string, patch: Partial<Guest>) =>
+        mutate((m) => {
+          // Canonicalize against everyone else, so renaming a sole member keeps its new casing.
+          const others = mapGuests((g) => (g.id === id ? null : g))(m);
+          const updates =
+            patch.party === undefined
+              ? patch
+              : { ...patch, party: canonicalPartyName(patch.party, others) };
+          return mapGuests((g) => (g.id === id ? { ...g, ...updates } : g))(m);
+        }),
+      moveGuests,
+      removeGuestFromTable: (id: string) => moveGuests([id], null),
+      removePartyFromTable: (partyName: string, tableId: string) =>
+        mutate((m) => {
+          const ids = (m.tables.find((t) => t.id === tableId)?.guests ?? [])
+            .filter((g) => samePartyName(g.party, partyName))
+            .map((g) => g.id);
+          return moveGuestsInModel(m, ids, null);
+        }),
+      reorderGuestInTable: (tableId: string, guestId: string, newIndex: number) =>
+        mapTable(tableId, (t) => {
+          const from = t.guests.findIndex((g) => g.id === guestId);
+          if (from === -1 || from === newIndex) return t;
+          const guests = [...t.guests];
+          guests.splice(newIndex, 0, ...guests.splice(from, 1));
+          return { ...t, guests };
+        }),
+      reorderPartyInTable: (tableId: string, partyName: string, targetIndex: number) =>
+        mapTable(tableId, (t) => ({
+          ...t,
+          guests: reorderPartyBlock(t.guests, partyName, targetIndex),
+        })),
+      loadDemoData: () =>
+        update((d) => ({
+          ...d,
+          tables: DEMO_TABLES.map((t) => ({ ...t, guests: t.guests.map((g) => ({ ...g })) })),
+          guests: DEMO_UNASSIGNED_GUESTS.map((g) => ({ ...g })),
+        })),
+      addAsset: (asset: Omit<RoomAsset, 'id'>) =>
+        update((d) => ({ ...d, assets: [...d.assets, { ...asset, id: generateId('asset') }] })),
+      updateAsset: (id: string, updates: Partial<RoomAsset>) =>
+        update((d) => ({
+          ...d,
+          assets: d.assets.map((a) => (a.id === id ? { ...a, ...updates } : a)),
+        })),
+      removeAsset: (id: string) =>
+        update((d) => ({ ...d, assets: d.assets.filter((a) => a.id !== id) })),
+    };
+  }, [update]);

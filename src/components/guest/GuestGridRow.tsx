@@ -46,13 +46,21 @@ export const GuestGridRow = ({ guest, onEdit }: GuestGridRowProps) => {
     setShowDeleteConfirm(false);
   };
 
+  const declined = guest.rsvpStatus === 'declined';
   const getFirstName = () => guest.firstName || guest.fullName.split(' ')[0] || '';
   const getLastName = () => guest.lastName || guest.fullName.split(' ').slice(1).join(' ') || '';
 
   return (
-    <TableRow className="table-row-enhanced group">
+    <TableRow className={`table-row-enhanced group ${declined ? 'opacity-50' : ''}`}>
       <TableCell className="text-foreground font-semibold">{getFirstName()}</TableCell>
-      <TableCell className="text-foreground font-semibold">{getLastName()}</TableCell>
+      <TableCell className="text-foreground font-semibold">
+        {getLastName()}
+        {declined && (
+          <Badge variant="outline" className="ml-2 text-xs font-normal">
+            Declined
+          </Badge>
+        )}
+      </TableCell>
       <TableCell>
         <span className="text-muted-foreground text-sm font-medium">{guest.party}</span>
       </TableCell>

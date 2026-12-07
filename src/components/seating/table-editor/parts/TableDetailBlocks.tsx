@@ -1,3 +1,4 @@
+import { occupancyState } from '@/lib/capacityChecker';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
@@ -57,8 +58,9 @@ const occupancyBadgeVariant = (
   defaultChairs: number,
   maxChairs: number,
 ): 'destructive' | 'secondary' | 'default' => {
-  if (currentGuests >= maxChairs) return 'destructive';
-  if (currentGuests > defaultChairs) return 'secondary';
+  const state = occupancyState(currentGuests, defaultChairs, maxChairs);
+  if (state === 'full' || state === 'overMax') return 'destructive';
+  if (state === 'overDefault') return 'secondary';
   return 'default';
 };
 

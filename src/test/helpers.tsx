@@ -5,9 +5,11 @@ import { AppDataProvider } from '@/contexts/AppDataProvider';
 import { ColorThemeProvider } from '@/contexts/ColorThemeProvider';
 import { MealOptionsProvider } from '@/contexts/MealOptionsProvider';
 import { SeatingDataProvider } from '@/contexts/SeatingDataProvider';
-import { UndoProvider } from '@/contexts/UndoProvider';
+import { AssignmentProvider } from '@/contexts/AssignmentProvider';
 import { UIStateProvider } from '@/contexts/UIStateProvider';
 import { RoomProvider } from '@/contexts/RoomProvider';
+import { STORAGE_KEY } from '@/services/DataRepository';
+import { CURRENT_VERSION } from '@/utils/migrations';
 
 let counter = 0;
 const nextId = () => `test-${++counter}`;
@@ -44,17 +46,24 @@ export const createMockSeatingData = (overrides: Partial<SeatingData> = {}): Sea
   ...overrides,
 });
 
+/** Seed localStorage so the next AppDataProvider mount loads these tables/guests. */
+export const seedAppData = (tables: Table[] = [], guests: Guest[] = []) =>
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ version: CURRENT_VERSION, lastModified: 0, tables, guests, assets: [] }),
+  );
+
 export const TestProviders = ({ children }: { children: React.ReactNode }) => (
   <MemoryRouter>
     <AppDataProvider>
       <ColorThemeProvider>
         <MealOptionsProvider>
           <SeatingDataProvider>
-            <UndoProvider>
+            <AssignmentProvider>
               <UIStateProvider>
                 <RoomProvider>{children}</RoomProvider>
               </UIStateProvider>
-            </UndoProvider>
+            </AssignmentProvider>
           </SeatingDataProvider>
         </MealOptionsProvider>
       </ColorThemeProvider>

@@ -62,14 +62,13 @@ describe('AppDataProvider — multi-tab sync', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded));
 
     const { result } = renderHook(() => useAppData(), { wrapper });
-    expect(result.current.latestGuests).toHaveLength(1);
-    expect(result.current.latestGuests[0].fullName).toBe('Seed Guest');
+    expect(result.current.guests).toHaveLength(1);
+    expect(result.current.guests[0].fullName).toBe('Seed Guest');
   });
 
-  it('storage event from another tab reloads state and bumps dataVersion', () => {
+  it('storage event from another tab reloads state', () => {
     const { result } = renderHook(() => useAppData(), { wrapper });
-    const initialVersion = result.current.dataVersion;
-    expect(result.current.latestGuests).toHaveLength(0);
+    expect(result.current.guests).toHaveLength(0);
 
     const updated = {
       ...baseAppData,
@@ -99,14 +98,12 @@ describe('AppDataProvider — multi-tab sync', () => {
       );
     });
 
-    expect(result.current.latestGuests).toHaveLength(1);
-    expect(result.current.latestGuests[0].fullName).toBe('From Tab A');
-    expect(result.current.dataVersion).toBe(initialVersion + 1);
+    expect(result.current.guests).toHaveLength(1);
+    expect(result.current.guests[0].fullName).toBe('From Tab A');
   });
 
   it('ignores storage events for unrelated keys', () => {
     const { result } = renderHook(() => useAppData(), { wrapper });
-    const initialVersion = result.current.dataVersion;
 
     act(() => {
       window.dispatchEvent(
@@ -116,13 +113,11 @@ describe('AppDataProvider — multi-tab sync', () => {
         }),
       );
     });
-
-    expect(result.current.dataVersion).toBe(initialVersion);
+    expect(result.current.guests).toHaveLength(0);
   });
 
   it('ignores storage clear events (newValue === null)', () => {
     const { result } = renderHook(() => useAppData(), { wrapper });
-    const initialVersion = result.current.dataVersion;
 
     act(() => {
       window.dispatchEvent(
@@ -133,7 +128,40 @@ describe('AppDataProvider — multi-tab sync', () => {
         }),
       );
     });
+    expect(result.current.guests).toHaveLength(0);
+  });
+});
 
-    expect(result.current.dataVersion).toBe(initialVersion);
+describe('AppDataProvider undo shortcuts', () => {
+  const key = (init: KeyboardEventInit, target: EventTarget = window) =>
+    act(() => {
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }),
+      );
+    });
+  const setup = () => {
+    localStorage.clear();
+    const hook = renderHook(() => useAppData(), { wrapper });
+    act(() => hook.result.current.updateSettings((s) => ({ ...s, isReferenceLocked: true })));
+    return hook;
+  };
+
+  it('Ctrl+Z undoes, Ctrl+Shift+Z and Ctrl+Y redo', () => {
+    const { result } = setup();
+    key({ key: 'z', ctrlKey: true });
+    expect(result.current.settings.isReferenceLocked).toBe(false);
+    key({ key: 'Z', ctrlKey: true, shiftKey: true });
+    expect(result.current.settings.isReferenceLocked).toBe(true);
+    key({ key: 'z', metaKey: true });
+    key({ key: 'y', ctrlKey: true });
+    expect(result.current.settings.isReferenceLocked).toBe(true);
+  });
+
+  it('is ignored while typing in an input', () => {
+    const { result } = setup();
+    const input = document.body.appendChild(document.createElement('input'));
+    key({ key: 'z', ctrlKey: true }, input);
+    expect(result.current.settings.isReferenceLocked).toBe(true);
+    input.remove();
   });
 });

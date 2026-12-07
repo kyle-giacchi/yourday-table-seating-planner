@@ -95,6 +95,7 @@ CI runs the same gates in `.github/workflows/ci.yml`. A PR that fails any of the
 
 ## Code review
 
+- Check every diff against [CODING_STANDARDS.md](CODING_STANDARDS.md) (judgement rules lint can't catch).
 - Be specific. "This breaks X because Y" beats "I don't like this."
 - Propose alternatives, not just objections.
 - Approve when the change is correct and meets conventions, even if you would have written it differently.

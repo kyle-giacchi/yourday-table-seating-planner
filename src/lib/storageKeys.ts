@@ -6,8 +6,25 @@
  * and gives us a single chokepoint for future namespacing / migration.
  */
 
-/** Full `AppData` payload (tables, guests, assets, settings, version). */
-export const APP_DATA_KEY = 'lovable-seating-app-data';
+/** Events index: `{ activeId, events: [{ id, name }] }`. Absent = single implicit event. */
+export const EVENTS_INDEX_KEY = 'yourday-events';
+
+/** The first event (the pre-events project migrates here). */
+export const DEFAULT_EVENT_ID = 'main';
+
+/** Full `AppData` payload for one event (tables, guests, assets, settings, version). */
+export const eventDataKey = (id: string) => `yourday-event-${id}`;
+
+/** Raw copy of an event's data text kept when a load had to fall back; write-once per event. */
+export const eventBackupKey = (id: string) => `yourday-event-${id}-backup`;
+
+/** Data / backup keys of the default event. */
+export const APP_DATA_KEY = eventDataKey(DEFAULT_EVENT_ID);
+export const APP_DATA_BACKUP_KEY = eventBackupKey(DEFAULT_EVENT_ID);
+
+/** Pre-events single-project keys; copied to the default event once, then removed. */
+export const LEGACY_APP_DATA_KEY = 'lovable-seating-app-data';
+export const LEGACY_APP_DATA_BACKUP_KEY = 'lovable-seating-app-data-backup';
 
 /** Selected color theme (persisted `ColorTheme` object). */
 export const COLOR_THEME_KEY = 'selected-color-theme';

@@ -1,3 +1,4 @@
+import { encodeDragData, type DragData } from '@/types/dragDrop';
 import type { Guest } from '@/types/seating';
 
 /**
@@ -39,7 +40,7 @@ const attachDragImage = (e: React.DragEvent, label: string, sublabel?: string): 
 
   document.body.appendChild(chip);
   e.dataTransfer.setDragImage(chip, 0, chip.offsetHeight / 2);
-  requestAnimationFrame(() => document.body.removeChild(chip));
+  requestAnimationFrame(() => chip.remove());
 };
 
 /**
@@ -56,16 +57,10 @@ const attachDragImage = (e: React.DragEvent, label: string, sublabel?: string): 
  * effectAllowed is set to 'move' because we always relocate, never copy, guests.
  */
 export const startGuestDrag = (e: React.DragEvent, guest: Guest, sourceTableId?: string): void => {
-  const payload: Record<string, unknown> = {
-    type: 'guest',
-    guestId: guest.id,
-    guestName: guest.fullName,
-  };
-  if (sourceTableId) {
-    payload.sourceTableId = sourceTableId;
-    payload.partyName = guest.party;
-  }
-  e.dataTransfer.setData('application/json', JSON.stringify(payload));
+  const payload: DragData = sourceTableId
+    ? { type: 'guest', guestId: guest.id, sourceTableId, partyName: guest.party }
+    : { type: 'guest', guestId: guest.id };
+  e.dataTransfer.setData('application/json', encodeDragData(payload));
   e.dataTransfer.setData('text/plain', guest.id);
   e.dataTransfer.effectAllowed = 'move';
   attachDragImage(e, guest.fullName, guest.party !== guest.fullName ? guest.party : undefined);
@@ -86,13 +81,8 @@ export const startPartyDrag = (
   guestCount: number,
   sourceTableId?: string,
 ): void => {
-  const payload: Record<string, unknown> = {
-    type: 'party',
-    partyName,
-    partySize: guestCount,
-  };
-  if (sourceTableId) payload.sourceTableId = sourceTableId;
-  e.dataTransfer.setData('application/json', JSON.stringify(payload));
+  const payload: DragData = { type: 'party', partyName, partySize: guestCount, sourceTableId };
+  e.dataTransfer.setData('application/json', encodeDragData(payload));
   e.dataTransfer.setData('text/plain', partyName);
   e.dataTransfer.effectAllowed = 'move';
   attachDragImage(e, partyName, `${guestCount} guests`);

@@ -7,10 +7,39 @@ import {
 } from '@/lib/security';
 import { safeLocalStorage } from '@/lib/safeStorage';
 import type { AppData, ColorTheme } from '@/types/appData';
-import type { Guest, Table } from '@/types/seating';
 import { CURRENT_VERSION, migrateData } from '@/utils/migrations';
-import { ConfigImportSchema, GuestSchema, TableSchema, RoomAssetSchema } from '@/schemas/appData';
-import { APP_DATA_KEY, COLOR_THEME_KEY, MEAL_OPTIONS_KEY } from '@/lib/storageKeys';
+import {
+  ConfigImportSchema,
+  GuestSchema,
+  TableSchema,
+  RoomAssetSchema,
+  type ParsedConfigImport,
+} from '@/schemas/appData';
+import {
+  APP_DATA_KEY,
+  APP_DATA_BACKUP_KEY,
+  COLOR_THEME_KEY,
+  MEAL_OPTIONS_KEY,
+  DEFAULT_EVENT_ID,
+  EVENTS_INDEX_KEY,
+  LEGACY_APP_DATA_KEY,
+  LEGACY_APP_DATA_BACKUP_KEY,
+  eventBackupKey,
+  eventDataKey,
+} from '@/lib/storageKeys';
+import { generateId } from '@/lib/idGenerator';
+
+export interface EventMeta {
+  id: string;
+  name: string;
+}
+
+interface EventsIndex {
+  activeId: string;
+  events: EventMeta[];
+}
+
+export const DEFAULT_EVENT_NAME = 'My Event';
 
 // Re-export MealOptionItem so contexts can import it from here
 export interface MealOptionItem {
@@ -23,7 +52,22 @@ export interface MealOptionItem {
 export interface DataRepository {
   // App data (tables, guests, settings)
   loadAppData(): AppData;
-  saveAppData(data: AppData): void;
+  /** Returns false when nothing was written (validation, quota, size cap). */
+  saveAppData(data: AppData): boolean;
+  /** True when the last loadAppData fell back (fully or partly) and kept the raw text under APP_DATA_BACKUP_KEY. */
+  readonly backedUpOnLoad: boolean;
+
+  // Events: each has its own data + backup key. Active event is per instance (per tab).
+  listEvents(): EventMeta[];
+  getActiveEventId(): string;
+  /** Storage key holding the active event's backup text. */
+  activeBackupKey(): string;
+  setActiveEvent(id: string): void;
+  /** Creates (does not activate) an event; `data` seeds it. Returns the new id, or null if not written. */
+  createEvent(name: string, data?: AppData): string | null;
+  renameEvent(id: string, name: string): boolean;
+  /** Removes an event and its stored data. False if it is the last one or nothing was written. */
+  deleteEvent(id: string): boolean;
 
   // Color theme
   loadTheme(): ColorTheme | null;
@@ -34,7 +78,7 @@ export interface DataRepository {
   saveMealOptions(options: MealOptionItem[]): void;
 
   // Config import/export (serialized JSON strings)
-  exportConfiguration(): string;
+  exportConfiguration(appData: AppData): string;
   importConfiguration(jsonString: string): { success: boolean; error?: string };
 }
 
@@ -42,8 +86,6 @@ export interface DataRepository {
 
 // Re-exported under the legacy `STORAGE_KEY` alias for existing consumers/tests.
 export { APP_DATA_KEY as STORAGE_KEY, COLOR_THEME_KEY, MEAL_OPTIONS_KEY } from '@/lib/storageKeys';
-
-const STORAGE_KEY = APP_DATA_KEY;
 
 export const DEFAULT_MEAL_OPTIONS: MealOptionItem[] = [
   { value: 'No Meal Selected', label: 'No Meal Selected' },
@@ -54,141 +96,7 @@ export const DEFAULT_MEAL_OPTIONS: MealOptionItem[] = [
   { value: 'Fish', label: 'Fish' },
 ];
 
-/**
- * Opt-in demo guest list, loaded only when the user clicks
- * "Try it with Demo Data!" on the Index page. First-time users
- * otherwise start with an empty guest list.
- */
-export const DEMO_GUESTS: Guest[] = [
-  { id: '1', fullName: 'Alice Johnson', mealSelection: 'Chicken', party: 'Johnson Family' },
-  { id: '2', fullName: 'Bob Johnson', mealSelection: 'Beef', party: 'Johnson Family' },
-  { id: '3', fullName: 'Carol Johnson', mealSelection: 'Vegetarian', party: 'Johnson Family' },
-  { id: '4', fullName: 'David Smith', mealSelection: 'Fish', party: 'Smith Family' },
-  { id: '5', fullName: 'Eve Smith', mealSelection: 'Vegan', party: 'Smith Family' },
-  { id: '6', fullName: 'Frank Smith', mealSelection: 'Chicken', party: 'Smith Family' },
-  { id: '7', fullName: 'Grace Wilson', mealSelection: 'Beef', party: 'Wilson Family' },
-  { id: '8', fullName: 'Henry Davis', mealSelection: 'Vegetarian', party: 'Davis Family' },
-  { id: '9', fullName: 'Iris Brown', mealSelection: 'Fish', party: 'Brown Family' },
-  { id: '10', fullName: 'Jack Miller', mealSelection: 'Vegan', party: 'Miller Family' },
-  { id: '11', fullName: 'Kate Anderson', mealSelection: 'Chicken', party: 'Anderson Family' },
-  { id: '12', fullName: 'Luke Anderson', mealSelection: 'Beef', party: 'Anderson Family' },
-  { id: '13', fullName: 'Mary Taylor', mealSelection: 'Vegetarian', party: 'Taylor Family' },
-  { id: '14', fullName: 'Nick Taylor', mealSelection: 'Fish', party: 'Taylor Family' },
-  { id: '15', fullName: 'Olivia White', mealSelection: 'Vegan', party: 'White Family' },
-  { id: '16', fullName: 'Paul White', mealSelection: 'Chicken', party: 'White Family' },
-  { id: '17', fullName: 'Quinn Moore', mealSelection: 'Beef', party: 'Moore Family' },
-  { id: '18', fullName: 'Ruby Moore', mealSelection: 'Vegetarian', party: 'Moore Family' },
-  { id: '19', fullName: 'Sam Clark', mealSelection: 'Fish', party: 'Clark Family' },
-  { id: '20', fullName: 'Tina Clark', mealSelection: 'Vegan', party: 'Clark Family' },
-  { id: '21', fullName: 'Uma Lewis', mealSelection: 'Chicken', party: 'Lewis Family' },
-  { id: '22', fullName: 'Victor Lewis', mealSelection: 'Beef', party: 'Lewis Family' },
-  { id: '23', fullName: 'Wendy Hall', mealSelection: 'Vegetarian', party: 'Hall Family' },
-  { id: '24', fullName: 'Xavier Hall', mealSelection: 'Fish', party: 'Hall Family' },
-  { id: '25', fullName: 'Yara Young', mealSelection: 'Vegan', party: 'Young Family' },
-  { id: '26', fullName: 'Zach Young', mealSelection: 'Chicken', party: 'Young Family' },
-  { id: '27', fullName: 'Amy King', mealSelection: 'Beef', party: 'King Family' },
-  { id: '28', fullName: 'Ben King', mealSelection: 'Vegetarian', party: 'King Family' },
-];
-
-/** IDs of guests pre-assigned to demo tables (not in the unassigned list) */
-const ASSIGNED_DEMO_IDS = new Set([
-  '1',
-  '2',
-  '3',
-  '4',
-  '5',
-  '6',
-  '7',
-  '8', // Table 1 (8 guests)
-  '10',
-  '11',
-  '12',
-  '13',
-  '14',
-  '15',
-  '16',
-  '17', // Table 2 (8 guests)
-  '18',
-  '19',
-  '20',
-  '21', // Table 3 (4 guests)
-  '22',
-  '23',
-  '24', // Table 4 (3 guests)
-]);
-
-/** Unassigned demo guests — everyone not seated at a table */
-export const DEMO_UNASSIGNED_GUESTS: Guest[] = DEMO_GUESTS.filter(
-  (g) => !ASSIGNED_DEMO_IDS.has(g.id),
-);
-
-const demoGuest = (id: string): Guest => DEMO_GUESTS.find((g) => g.id === id)!;
-
-/**
- * Four pre-built demo tables:
- * - Table 1: full at max capacity (8/8)
- * - Table 2: full at default capacity (8/8)
- * - Table 3: partially filled (4/8)
- * - Table 4: partially filled (3/6)
- */
-export const DEMO_TABLES: Table[] = [
-  {
-    id: 'demo-table-1',
-    x: 120,
-    y: 100,
-    shape: 'round',
-    capacity: 8,
-    name: 'Head Table',
-    tableNumber: 1,
-    tableSize: '48" diameter',
-    commonUse: 'Small banquet, meeting',
-    defaultChairs: 6,
-    maxChairs: 8,
-    guests: ['1', '2', '3', '4', '5', '6', '7', '8'].map(demoGuest),
-  },
-  {
-    id: 'demo-table-2',
-    x: 280,
-    y: 100,
-    shape: 'round',
-    capacity: 10,
-    name: 'Family Table',
-    tableNumber: 2,
-    tableSize: '60" diameter',
-    commonUse: 'Standard banquet, weddings',
-    defaultChairs: 8,
-    maxChairs: 10,
-    guests: ['10', '11', '12', '13', '14', '15', '16', '17'].map(demoGuest),
-  },
-  {
-    id: 'demo-table-3',
-    x: 120,
-    y: 220,
-    shape: 'round',
-    capacity: 10,
-    name: 'Friends Table',
-    tableNumber: 3,
-    tableSize: '60" diameter',
-    commonUse: 'Standard banquet, weddings',
-    defaultChairs: 8,
-    maxChairs: 10,
-    guests: ['18', '19', '20', '21'].map(demoGuest),
-  },
-  {
-    id: 'demo-table-4',
-    x: 280,
-    y: 220,
-    shape: 'round',
-    capacity: 8,
-    name: 'Colleagues Table',
-    tableNumber: 4,
-    tableSize: '48" diameter',
-    commonUse: 'Small banquet, meeting',
-    defaultChairs: 6,
-    maxChairs: 8,
-    guests: ['22', '23', '24'].map(demoGuest),
-  },
-];
+export const createEmptyAppData = (): AppData => ({ ...DEFAULT_DATA, lastModified: Date.now() });
 
 const DEFAULT_DATA: AppData = {
   version: CURRENT_VERSION,
@@ -229,12 +137,13 @@ const DEFAULT_DATA: AppData = {
  * data isn't wiped by a single bad entry. Logs to console so we can spot
  * migrations / corruption in the wild.
  */
-const validateAppDataSlices = (data: AppData): AppData => {
+const validateAppDataSlices = (data: AppData, onReset?: () => void): AppData => {
   const tableCheck = TableSchema.array().safeParse(data.tables);
   const guestCheck = GuestSchema.array().safeParse(data.guests);
   const assetCheck = RoomAssetSchema.array().safeParse(data.assets ?? []);
 
   const result: AppData = { ...data };
+  if (!tableCheck.success || !guestCheck.success || !assetCheck.success) onReset?.();
 
   if (!tableCheck.success) {
     console.error(
@@ -261,24 +170,175 @@ const validateAppDataSlices = (data: AppData): AppData => {
   return result;
 };
 
+/** Shared tail of load and import: settings fallback, legacy assets, per-slice validation. */
+const normalizeAppData = (data: AppData, onReset?: () => void): AppData => {
+  const settings =
+    data.settings && validateAppSettings(data.settings) ? data.settings : DEFAULT_DATA.settings;
+  return validateAppDataSlices(
+    {
+      ...data,
+      settings,
+      assets: Array.isArray(data.assets) ? data.assets : [],
+    },
+    onReset,
+  );
+};
+
+type ImportedGuest = ParsedConfigImport['guests'][number];
+
+/** Sanitize user-controlled strings so XSS payloads in exported JSON can't round-trip back in. */
+const sanitizeImportedGuest = <G extends ImportedGuest>(g: G): G => ({
+  ...g,
+  ...sanitizeGuestData({
+    firstName: g.firstName,
+    lastName: g.lastName,
+    fullName: g.fullName,
+    party: g.party,
+    mealSelection: g.mealSelection,
+  }),
+});
+
 // --- localStorage Implementation ---
+
+const sanitizeImportedGuests = (guests: Parameters<typeof sanitizeImportedGuest>[0][] = []) =>
+  guests.map(sanitizeImportedGuest);
 
 export class LocalStorageRepository implements DataRepository {
   // -- App Data --
 
+  backedUpOnLoad = false;
+
+  // -- Events --
+
+  /** Active id for this instance (tab). Not re-read from storage, so another tab switching can't redirect our saves. */
+  private activeId: string | null = null;
+
+  /** Copy the pre-events keys to the default event once; remove the old key only after a verified copy. */
+  private migrateLegacy(): void {
+    for (const [from, to] of [
+      [LEGACY_APP_DATA_KEY, APP_DATA_KEY],
+      [LEGACY_APP_DATA_BACKUP_KEY, APP_DATA_BACKUP_KEY],
+    ] as const) {
+      const raw = safeLocalStorage.getItem(from);
+      if (raw === null || safeLocalStorage.getItem(to) !== null) continue;
+      if (safeLocalStorage.setItem(to, raw) && safeLocalStorage.getItem(to) === raw) {
+        safeLocalStorage.removeItem(from);
+      }
+    }
+  }
+
+  private readIndex(): EventsIndex {
+    const fallback: EventsIndex = {
+      activeId: DEFAULT_EVENT_ID,
+      events: [{ id: DEFAULT_EVENT_ID, name: DEFAULT_EVENT_NAME }],
+    };
+    const raw = safeLocalStorage.getItem(EVENTS_INDEX_KEY);
+    const parsed = raw ? safeJSONParse<Partial<EventsIndex>>(raw) : null;
+    const events = Array.isArray(parsed?.events)
+      ? parsed.events.filter((e) => e && typeof e.id === 'string' && typeof e.name === 'string')
+      : [];
+    if (events.length === 0) return fallback;
+    const activeId = events.some((e) => e.id === parsed?.activeId)
+      ? parsed!.activeId!
+      : events[0].id;
+    return { activeId, events };
+  }
+
+  private writeIndex(index: EventsIndex): boolean {
+    return safeLocalStorage.setItem(EVENTS_INDEX_KEY, JSON.stringify(index));
+  }
+
+  listEvents(): EventMeta[] {
+    return this.readIndex().events;
+  }
+
+  /** Stays bound once resolved, even if the event is deleted elsewhere; only a load rebinds. */
+  getActiveEventId(): string {
+    return (this.activeId ??= this.readIndex().activeId);
+  }
+
+  private exists(id: string): boolean {
+    return this.listEvents().some((e) => e.id === id);
+  }
+
+  activeBackupKey(): string {
+    return eventBackupKey(this.getActiveEventId());
+  }
+
+  setActiveEvent(id: string): void {
+    const index = this.readIndex();
+    if (!index.events.some((e) => e.id === id)) return;
+    this.activeId = id;
+    this.writeIndex({ ...index, activeId: id });
+  }
+
+  createEvent(name: string, data?: AppData): string | null {
+    const index = this.readIndex();
+    const id = generateId('event');
+    const seeded =
+      !data ||
+      safeLocalStorage.setItem(
+        eventDataKey(id),
+        JSON.stringify({ ...data, lastModified: Date.now() }),
+      );
+    if (seeded && this.writeIndex({ ...index, events: [...index.events, { id, name }] })) return id;
+    safeLocalStorage.removeItem(eventDataKey(id));
+    return null;
+  }
+
+  renameEvent(id: string, name: string): boolean {
+    const index = this.readIndex();
+    return this.writeIndex({
+      ...index,
+      events: index.events.map((e) => (e.id === id ? { ...e, name } : e)),
+    });
+  }
+
+  deleteEvent(id: string): boolean {
+    const index = this.readIndex();
+    if (index.events.length <= 1 || !index.events.some((e) => e.id === id)) return false;
+    const events = index.events.filter((e) => e.id !== id);
+    const active = this.getActiveEventId();
+    const next = active === id ? events[0].id : active;
+    if (!this.writeIndex({ activeId: next, events })) return false;
+    this.activeId = next;
+    safeLocalStorage.removeItem(eventDataKey(id));
+    safeLocalStorage.removeItem(eventBackupKey(id));
+    return true;
+  }
+
+  /**
+   * Keep the original text before a fallback lets the next save overwrite it.
+   * Only writes when the backup key is empty, so the first (earliest) backup
+   * survives repeated failures; shortcut: no rotation, clear it by hand once recovered.
+   */
+  private backup(raw: string): void {
+    const key = this.activeBackupKey();
+    if (safeLocalStorage.getItem(key) !== null) {
+      this.backedUpOnLoad = true;
+      return;
+    }
+    if (safeLocalStorage.setItem(key, raw)) this.backedUpOnLoad = true;
+  }
+
   loadAppData(): AppData {
+    this.backedUpOnLoad = false;
+    this.migrateLegacy();
+    if (this.activeId && !this.exists(this.activeId)) this.activeId = null;
+    const stored = safeLocalStorage.getItem(eventDataKey(this.getActiveEventId()));
     try {
-      const stored = safeLocalStorage.getItem(STORAGE_KEY);
       if (!stored) return DEFAULT_DATA;
 
       const data = safeJSONParse<AppData>(stored);
 
       if (!data) {
         console.error('Failed to parse stored app data -- returning defaults');
+        this.backup(stored);
         return DEFAULT_DATA;
       }
 
       if (!validateStorageData(data)) {
+        this.backup(stored);
         return DEFAULT_DATA;
       }
 
@@ -288,62 +348,50 @@ export class LocalStorageRepository implements DataRepository {
 
         if (!migrated) {
           // Unknown version with no migration path -- fall back to defaults
+          this.backup(stored);
           return DEFAULT_DATA;
         }
 
-        // Validate settings after migration; fall back to default settings only
-        // (preserving migrated tables and guests) if validation fails
-        if (migrated.settings && !validateAppSettings(migrated.settings)) {
-          migrated.settings = DEFAULT_DATA.settings;
-        }
-
-        if (!Array.isArray(migrated.assets)) {
-          migrated.assets = [];
-        }
-
-        const validated = validateAppDataSlices(migrated);
+        const normalized = normalizeAppData(migrated, () => this.backup(stored));
         // Persist migrated data so we don't re-run migrations on every load
-        this.saveAppData(validated);
-        return validated;
+        this.saveAppData(normalized);
+        return normalized;
       }
 
-      if (data.settings && !validateAppSettings(data.settings)) {
-        data.settings = DEFAULT_DATA.settings;
-      }
-
-      // Normalize legacy saves that predate Room Assets
-      if (!Array.isArray(data.assets)) {
-        data.assets = [];
-      }
-
-      return validateAppDataSlices(data);
+      return normalizeAppData(data, () => this.backup(stored));
     } catch (error) {
       console.error('Failed to load app data:', error);
+      if (stored) this.backup(stored);
       return DEFAULT_DATA;
     }
   }
 
-  saveAppData(data: AppData): void {
+  saveAppData(data: AppData): boolean {
     try {
       if (!validateStorageData(data)) {
         console.error('Data validation failed, cannot save');
-        return;
+        return false;
       }
+
+      const id = this.getActiveEventId();
+      if (!this.exists(id)) return false; // deleted in another tab
 
       const dataToSave = {
         ...data,
         lastModified: Date.now(),
       };
 
-      const success = safeLocalStorage.setItem(STORAGE_KEY, JSON.stringify(dataToSave));
+      const success = safeLocalStorage.setItem(eventDataKey(id), JSON.stringify(dataToSave));
       if (!success) {
         console.error('Failed to save app data');
       }
+      return success;
     } catch (error) {
       // Save failure (quota, serialization, etc.) — surfaced to console.
       // localStorage is a best-effort cache; data remains in memory and the
       // user can retry on the next interaction that triggers a save.
       console.error('Failed to save app data:', error);
+      return false;
     }
   }
 
@@ -407,9 +455,7 @@ export class LocalStorageRepository implements DataRepository {
 
   // -- Config Import/Export --
 
-  exportConfiguration(): string {
-    const appData = this.loadAppData();
-
+  exportConfiguration(appData: AppData): string {
     let colorTheme: ColorTheme | null = null;
     try {
       colorTheme = this.loadTheme();
@@ -434,7 +480,13 @@ export class LocalStorageRepository implements DataRepository {
         return { success: false, error: 'Failed to parse configuration file' };
       }
 
-      const parsed = ConfigImportSchema.safeParse(raw);
+      // Migrate before the schema check — older exports lack fields the current schema requires.
+      const migrated = migrateData(raw);
+      if (!migrated) {
+        return { success: false, error: 'Unsupported configuration file version' };
+      }
+
+      const parsed = ConfigImportSchema.safeParse(migrated);
       if (!parsed.success) {
         const first = parsed.error.issues[0];
         const path = first?.path.join('.') || 'root';
@@ -459,50 +511,18 @@ export class LocalStorageRepository implements DataRepository {
 
       // Sanitize user-controlled strings on every guest/table in the import
       // so XSS payloads in exported JSON can't round-trip back into the app.
-      const sanitizedGuests = (appData.guests ?? []).map((g) => {
-        const cleaned = sanitizeGuestData({
-          firstName: g.firstName,
-          lastName: g.lastName,
-          fullName: g.fullName,
-          party: g.party,
-          mealSelection: g.mealSelection,
-        });
-        return {
-          ...g,
-          firstName: cleaned.firstName ?? g.firstName,
-          lastName: cleaned.lastName ?? g.lastName,
-          fullName: cleaned.fullName ?? g.fullName,
-          party: cleaned.party ?? g.party,
-          mealSelection: cleaned.mealSelection ?? g.mealSelection,
-        };
-      });
-      const sanitizedTables = (appData.tables ?? []).map((t) => ({
-        ...t,
-        guests: (t.guests ?? []).map((g) => {
-          const cleaned = sanitizeGuestData({
-            firstName: g.firstName,
-            lastName: g.lastName,
-            fullName: g.fullName,
-            party: g.party,
-            mealSelection: g.mealSelection,
-          });
-          return {
-            ...g,
-            firstName: cleaned.firstName ?? g.firstName,
-            lastName: cleaned.lastName ?? g.lastName,
-            fullName: cleaned.fullName ?? g.fullName,
-            party: cleaned.party ?? g.party,
-            mealSelection: cleaned.mealSelection ?? g.mealSelection,
-          };
-        }),
-      }));
       const cleanedAppData = {
         ...appData,
-        guests: sanitizedGuests,
-        tables: sanitizedTables,
+        guests: sanitizeImportedGuests(appData.guests),
+        tables: (appData.tables ?? []).map((t) => ({
+          ...t,
+          guests: sanitizeImportedGuests(t.guests),
+        })),
       };
 
-      this.saveAppData(cleanedAppData as AppData);
+      if (!this.saveAppData(cleanedAppData as AppData)) {
+        return { success: false, error: 'Could not save (browser storage is full or blocked)' };
+      }
 
       if (colorTheme && validateColorTheme(colorTheme)) {
         this.saveTheme(colorTheme as ColorTheme);

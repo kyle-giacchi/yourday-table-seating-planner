@@ -17,10 +17,11 @@ import {
 import { ColorSelector } from '@/components/color/ColorSelector';
 import { useColorTheme, COLOR_THEMES } from '@/contexts/ColorThemeContext';
 import { useSeatingData } from '@/contexts/SeatingDataContext';
+import { useAppData } from '@/contexts/AppDataContext';
 import { useToast } from '@/hooks/use-toast';
 import { clamp } from '@/lib/utils';
 import { TABLE_SPECIFICATIONS } from '@/types/seating';
-import { safeLocalStorage } from '@/lib/safeStorage';
+import { STARTING_TEMPLATES, type StartingTemplate } from '@/services/templates';
 
 const AUTO_ROTATE_INTERVAL_MS = 10_000;
 const SHAKE_DURATION_MS = 600;
@@ -62,6 +63,7 @@ const Index = () => {
   const { isAnimating, selectedTheme, setSelectedTheme } = useColorTheme();
   const seatingCtx = useSeatingData();
   const { loadDemoData, addTables } = seatingCtx;
+  const { resetProject, applyTemplate } = useAppData();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [autoRotating, setAutoRotating] = useState(true);
@@ -119,10 +121,17 @@ const Index = () => {
     }, SHAKE_DURATION_MS);
   }, []);
 
+  // Blanks this event only (undoable); other events are kept.
   const handleStartFresh = useCallback(() => {
-    safeLocalStorage.clear();
-    window.location.reload();
-  }, []);
+    resetProject();
+    setStage('starting-point');
+  }, [resetProject]);
+
+  const handleTemplate = (template: StartingTemplate) => {
+    applyTemplate(template);
+    toast({ title: `${template.name} layout added`, description: template.description });
+    navigate('/room-layout');
+  };
 
   const handleTryDemo = () => {
     loadDemoData();
@@ -285,6 +294,24 @@ const Index = () => {
                     </div>
                   </Button>
                 </Link>
+              </div>
+
+              {/* Preset venue layouts (only applied to an empty project) */}
+              <div className="mx-auto max-w-2xl">
+                <div className="text-muted-foreground mb-3 text-sm">Or start from a layout.</div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {STARTING_TEMPLATES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => handleTemplate(t)}
+                      className="border-border bg-card hover:border-primary hover:bg-primary/5 rounded-lg border px-4 py-3 text-left transition-colors"
+                    >
+                      <div className="text-foreground text-sm font-semibold">{t.name}</div>
+                      <div className="text-muted-foreground mt-1 text-xs">{t.description}</div>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Alt entry point: opt-in demo data for first-time visitors */}

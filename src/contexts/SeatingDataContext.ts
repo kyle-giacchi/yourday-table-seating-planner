@@ -1,3 +1,4 @@
+import type { GuestImportPlan } from '@/services/guestImportService';
 import { createContext, useContext } from 'react';
 import type { Table, Guest, SeatingData, RoomAsset } from '@/types/seating';
 
@@ -9,10 +10,14 @@ export interface SeatingDataContextType {
   removeTable: (id: string) => void;
   addGuest: (guest: Omit<Guest, 'id'> | Guest) => void;
   updateGuest: (id: string, updates: Partial<Guest>) => void;
+  importGuests: (plan: GuestImportPlan) => void;
   removeGuest: (id: string) => void;
-  assignGuestToTable: (guestId: string, tableId: string) => void;
+  /** Set (or replace) the keep-apart / seat-together rule between two guests. */
+  setGuestRule: (a: string, b: string, type: 'apart' | 'together') => void;
+  removeGuestRule: (a: string, b: string) => void;
+  /** Move guests (from anywhere) onto a table, or to unassigned when `toTableId` is null. */
+  moveGuests: (guestIds: string[], toTableId: string | null) => void;
   removeGuestFromTable: (guestId: string) => void;
-  assignPartyToTable: (partyName: string, tableId: string) => void;
   removePartyFromTable: (partyName: string, tableId: string) => void;
   reorderGuestInTable: (tableId: string, guestId: string, newIndex: number) => void;
   reorderPartyInTable: (tableId: string, partyName: string, targetIndex: number) => void;

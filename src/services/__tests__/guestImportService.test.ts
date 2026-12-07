@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { processGuestImport } from '@/services/guestImportService';
 import type { ParsedGuestData } from '@/lib/fileUtils';
-import type { Guest } from '@/types/seating';
+import type { Guest, Table } from '@/types/seating';
 
 const makeParsed = (overrides: Partial<ParsedGuestData> = {}): ParsedGuestData => ({
   firstName: 'John',
@@ -25,17 +25,17 @@ describe('processGuestImport', () => {
   it('parses basic guest data', () => {
     const result = processGuestImport([makeParsed()], [], ['Chicken']);
 
-    expect(result.guests).toHaveLength(1);
-    expect(result.guests[0].fullName).toBe('John Smith');
-    expect(result.guests[0].party).toBe('Smith Family');
-    expect(result.guests[0].mealSelection).toBe('Chicken');
+    expect(result.newGuests).toHaveLength(1);
+    expect(result.newGuests[0].fullName).toBe('John Smith');
+    expect(result.newGuests[0].party).toBe('Smith Family');
+    expect(result.newGuests[0].mealSelection).toBe('Chicken');
     expect(result.errors).toHaveLength(0);
   });
 
   it('skips empty-name rows with error', () => {
     const result = processGuestImport([makeParsed({ firstName: '', lastName: '' })], [], []);
 
-    expect(result.guests).toHaveLength(0);
+    expect(result.newGuests).toHaveLength(0);
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]).toContain('empty name');
   });
@@ -49,8 +49,9 @@ describe('processGuestImport', () => {
     );
 
     expect(result.duplicateCount).toBe(1);
-    // Duplicate is still emitted so caller can decide
-    expect(result.guests).toHaveLength(1);
+    // A match updates the existing guest instead of adding one
+    expect(result.newGuests).toHaveLength(0);
+    expect(result.updates.map((u) => u.id)).toEqual(['g1']);
   });
 
   it('detects new meal types', () => {
@@ -76,7 +77,7 @@ describe('processGuestImport', () => {
   it('defaults empty meal to "No Meal Selected"', () => {
     const result = processGuestImport([makeParsed({ mealSelection: '' })], [], []);
 
-    expect(result.guests[0].mealSelection).toBe('No Meal Selected');
+    expect(result.newGuests[0].mealSelection).toBe('No Meal Selected');
   });
 
   it('strips CSV formula prefixes (=+\\-@\\t\\r)', () => {
@@ -93,7 +94,7 @@ describe('processGuestImport', () => {
       [],
     );
 
-    const guest = result.guests[0];
+    const guest = result.newGuests[0];
     expect(guest.firstName).not.toMatch(/^[=+\-@\t\r]/);
     expect(guest.lastName).not.toMatch(/^[=+\-@\t\r]/);
     expect(guest.party).not.toMatch(/^[=+\-@\t\r]/);
@@ -111,8 +112,8 @@ describe('processGuestImport', () => {
       ['Chicken'],
     );
 
-    expect(result.guests).toHaveLength(3);
-    expect(result.guests.every((g) => g.party === 'Brown Family')).toBe(true);
+    expect(result.newGuests).toHaveLength(3);
+    expect(result.newGuests.every((g) => g.party === 'Brown Family')).toBe(true);
   });
 
   it('processes mixed valid/invalid rows', () => {
@@ -126,14 +127,14 @@ describe('processGuestImport', () => {
       ['Chicken'],
     );
 
-    expect(result.guests).toHaveLength(2);
+    expect(result.newGuests).toHaveLength(2);
     expect(result.errors).toHaveLength(1);
   });
 
   it('returns empty results for empty input', () => {
     const result = processGuestImport([], [], []);
 
-    expect(result.guests).toHaveLength(0);
+    expect(result.newGuests).toHaveLength(0);
     expect(result.newMealTypes).toHaveLength(0);
     expect(result.duplicateCount).toBe(0);
     expect(result.errors).toHaveLength(0);
@@ -148,7 +149,7 @@ describe('processGuestImport', () => {
         ['Chicken'],
       );
 
-      expect(result.guests[0].party).toBe('Smith Family');
+      expect(result.newGuests[0].party).toBe('Smith Family');
     });
 
     it('first-seen import casing wins when no existing guest anchors the party', () => {
@@ -162,7 +163,7 @@ describe('processGuestImport', () => {
         ['Chicken'],
       );
 
-      expect(result.guests.every((g) => g.party === 'Smith Family')).toBe(true);
+      expect(result.newGuests.every((g) => g.party === 'Smith Family')).toBe(true);
     });
 
     it('duplicates are detected across casing', () => {
@@ -174,6 +175,46 @@ describe('processGuestImport', () => {
       );
 
       expect(result.duplicateCount).toBe(1);
+    });
+  });
+
+  describe('extra columns and tables', () => {
+    const table = { id: 't1', name: 'Table 1', maxChairs: 1, guests: [] } as unknown as Table;
+
+    it('parses allergies, notes and RSVP; unknown RSVP is left unset', () => {
+      const ok = processGuestImport(
+        [
+          makeParsed({
+            allergies: 'Nut; gluten; bogus',
+            dietaryNotes: 'No onion',
+            rsvp: 'Declined',
+          }),
+        ],
+        [],
+        [],
+      ).newGuests[0];
+      expect(ok.allergyFlags).toEqual(['nut', 'gluten']);
+      expect(ok.dietaryNotes).toBe('No onion');
+      expect(ok.rsvpStatus).toBe('declined');
+      const bad = processGuestImport([makeParsed({ rsvp: 'maybe' })], [], []).newGuests[0];
+      expect(bad.rsvpStatus).toBeUndefined();
+    });
+
+    it('matches tables by name, reports unmatched and full tables', () => {
+      const r = processGuestImport(
+        [
+          makeParsed({ table: ' table 1 ' }),
+          makeParsed({ firstName: 'Ann', table: 'Table 1' }),
+          makeParsed({ firstName: 'Bob', table: 'Nope' }),
+          makeParsed({ firstName: 'Cy', table: 'Unassigned' }),
+        ],
+        [],
+        [],
+        [table],
+      );
+      expect(r.seats).toEqual([{ guestId: r.newGuests[0].id, tableId: 't1' }]);
+      expect(r.overCapacityCount).toBe(1);
+      expect(r.unmatchedTableCount).toBe(1);
     });
   });
 });

@@ -1,3 +1,4 @@
+import { seatsFree } from '@/lib/capacityChecker';
 import React, { useState, useEffect } from 'react';
 import type { Guest } from '@/types/seating';
 import { useSeating } from '@/hooks/useSeating';
@@ -19,11 +20,11 @@ interface GuestCardProps {
 
 export const GuestCard = ({ guest, onDragStart }: GuestCardProps) => {
   const { seatingData, setIsDraggingGuest } = useSeating();
-  const { assignGuestWithCapacityCheck } = useTableAssignment();
+  const { assign } = useTableAssignment();
   const [isDragging, setIsDragging] = useState(false);
 
   const handleAssignToTable = async (tableId: string) => {
-    await assignGuestWithCapacityCheck(guest.id, tableId);
+    await assign({ type: 'guest', guestId: guest.id }, tableId);
   };
 
   useEffect(() => {
@@ -82,7 +83,7 @@ export const GuestCard = ({ guest, onDragStart }: GuestCardProps) => {
               <DropdownMenuLabel>Assign to table</DropdownMenuLabel>
               <DropdownMenuSeparator />
               {seatingData.tables.map((table) => {
-                const isFull = table.guests.length >= table.maxChairs;
+                const isFull = seatsFree(table) === 0;
                 return (
                   <DropdownMenuItem
                     key={table.id}

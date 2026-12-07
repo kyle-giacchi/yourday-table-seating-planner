@@ -7,6 +7,7 @@ import { AssetActionPill } from './AssetActionPill';
 import { RotationHandle } from './RotationHandle';
 import { SpeakerVisual, DJVisual, DanceFloorVisual, hasCustomVisual } from './assetVisuals';
 import type { CanvasPoint } from '../types';
+import { getCanvasKeyAction, clamp, DUPLICATE_OFFSET } from '../canvasKeys';
 import { useRoomAssetDrag } from './useRoomAssetDrag';
 
 export interface RoomAssetViewProps {
@@ -15,7 +16,15 @@ export interface RoomAssetViewProps {
 }
 
 const RoomAssetViewComponent = ({ asset, screenToCanvas }: RoomAssetViewProps) => {
-  const { selectedAssetId, selectAsset, removeAsset, updateAsset, getTableScale } = useSeating();
+  const {
+    selectedAssetId,
+    selectAsset,
+    removeAsset,
+    updateAsset,
+    addAsset,
+    canvasDimensions,
+    getTableScale,
+  } = useSeating();
   const dimensions = useRoomAssetDimensions({ type: asset.type, getTableScale });
   const style = ROOM_ASSET_STYLES[asset.type];
   const isSelected = selectedAssetId === asset.id;
@@ -56,7 +65,25 @@ const RoomAssetViewComponent = ({ asset, screenToCanvas }: RoomAssetViewProps) =
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') {
+      const action = getCanvasKeyAction(e);
+      if (action) {
+        e.preventDefault();
+        if (action.type === 'delete') {
+          removeAsset(asset.id);
+        } else if (action.type === 'duplicate') {
+          addAsset({
+            type: asset.type,
+            rotation: asset.rotation,
+            x: clamp(asset.x + DUPLICATE_OFFSET, canvasDimensions.width),
+            y: clamp(asset.y + DUPLICATE_OFFSET, canvasDimensions.height),
+          });
+        } else {
+          updateAsset(asset.id, {
+            x: clamp(asset.x + action.dx, canvasDimensions.width),
+            y: clamp(asset.y + action.dy, canvasDimensions.height),
+          });
+        }
+      } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         selectAsset(asset.id);
       } else if (e.key === 'Escape') {
@@ -64,7 +91,7 @@ const RoomAssetViewComponent = ({ asset, screenToCanvas }: RoomAssetViewProps) =
         selectAsset(null);
       }
     },
-    [selectAsset, asset.id],
+    [selectAsset, removeAsset, addAsset, updateAsset, asset, canvasDimensions],
   );
 
   return (

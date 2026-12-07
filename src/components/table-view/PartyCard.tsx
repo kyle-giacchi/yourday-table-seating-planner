@@ -1,3 +1,4 @@
+import { seatsFree } from '@/lib/capacityChecker';
 import React, { useState, useEffect } from 'react';
 import type { EnhancedParty } from '@/utils/partyUtils';
 import { ArrowRightToLine, Split } from 'lucide-react';
@@ -20,14 +21,14 @@ interface PartyCardProps {
 export const PartyCard = ({ party, onDragStart }: PartyCardProps) => {
   const [isDragging, setIsDragging] = useState(false);
   const { setIsDraggingGuest, seatingData } = useSeating();
-  const { assignPartyWithCapacityCheck } = useTableAssignment();
+  const { assign } = useTableAssignment();
 
   useEffect(() => {
     return () => setIsDraggingGuest(false);
   }, [setIsDraggingGuest]);
 
   const handleAssignToTable = async (tableId: string) => {
-    await assignPartyWithCapacityCheck(party.name, tableId);
+    await assign({ type: 'party', partyName: party.name }, tableId);
   };
 
   const getCardStyling = () => {
@@ -108,7 +109,7 @@ export const PartyCard = ({ party, onDragStart }: PartyCardProps) => {
                 <DropdownMenuLabel>Assign to table</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 {seatingData.tables.map((table) => {
-                  const seatsLeft = table.maxChairs - table.guests.length;
+                  const seatsLeft = seatsFree(table);
                   const wontFit = seatsLeft < party.unassignedCount;
                   return (
                     <DropdownMenuItem

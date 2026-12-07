@@ -1,22 +1,20 @@
 import { safeJSONParse } from '@/lib/security';
 
-export interface DragData {
-  type: 'guest' | 'party';
-  guestId?: string; // for guest drag
-  partyName?: string; // for party drag, or guest drag originating from a seat
-  partySize?: number; // for party drag
-  /** When present, the drag originated from a seat at this table. Enables same-table reorder. */
-  sourceTableId?: string;
-}
+/** What a drag carries. `sourceTableId` is set when it started from a seat at that table. */
+export type DragData =
+  | { type: 'guest'; guestId: string; partyName?: string; sourceTableId?: string }
+  | { type: 'party'; partyName: string; partySize?: number; sourceTableId?: string };
 
-export interface DropHandlerOptions {
-  onSuccess?: (type: 'guest' | 'party', id: string) => void;
-  onError?: (error: string) => void;
-}
+/** Single encoder; pair with `parseDragData`. */
+export const encodeDragData = (data: DragData): string => JSON.stringify(data);
+
+/** Party being dragged within `tableId` (reorder), or undefined for any other drop. */
+export const reorderPartyName = (data: DragData | null, tableId: string): string | undefined =>
+  data?.sourceTableId === tableId ? data.partyName : undefined;
 
 const parseGuestPayload = (data: Record<string, unknown>): DragData | null => {
   if (typeof data.guestId !== 'string' || data.guestId.length === 0) return null;
-  const result: DragData = { type: 'guest', guestId: data.guestId };
+  const result: Extract<DragData, { type: 'guest' }> = { type: 'guest', guestId: data.guestId };
   if (typeof data.partyName === 'string' && data.partyName.length > 0) {
     result.partyName = data.partyName;
   }
@@ -25,7 +23,10 @@ const parseGuestPayload = (data: Record<string, unknown>): DragData | null => {
 
 const parsePartyPayload = (data: Record<string, unknown>): DragData | null => {
   if (typeof data.partyName !== 'string' || data.partyName.length === 0) return null;
-  const result: DragData = { type: 'party', partyName: data.partyName };
+  const result: Extract<DragData, { type: 'party' }> = {
+    type: 'party',
+    partyName: data.partyName,
+  };
   if (typeof data.partySize === 'number' && data.partySize > 0) {
     result.partySize = data.partySize;
   }

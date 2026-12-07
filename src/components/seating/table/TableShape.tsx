@@ -1,3 +1,4 @@
+import { seatsFree } from '@/lib/capacityChecker';
 import React from 'react';
 import type { Table } from '@/types/seating';
 import { useSeating } from '@/hooks/useSeating';
@@ -20,7 +21,7 @@ export const TableShape = ({
   isDragging,
 }: TableShapeProps) => {
   const { isDraggingGuest } = useSeating();
-  const isFull = table.guests.length >= table.maxChairs;
+  const isFull = seatsFree(table) === 0;
   const isRound = table.shape === 'round';
 
   // Build the ring / border class set.  Precedence (highest → lowest):

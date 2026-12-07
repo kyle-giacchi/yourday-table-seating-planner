@@ -590,3 +590,17 @@
     box-shadow: none !important;
   }
 }
+
+/* Seating page: print only the canvas (landscape-friendly, slightly shrunk). */
+@media print {
+  .seating-print-root {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  /* Canvas keeps its on-screen pixel size so px-positioned tables stay aligned. */
+  [data-seating-canvas] {
+    break-inside: avoid;
+    zoom: 0.8;
+  }
+}

@@ -1,14 +1,12 @@
 export type AllergyFlag =
-  | 'nut'
-  | 'gluten'
-  | 'dairy'
-  | 'shellfish'
-  | 'egg'
-  | 'soy'
-  | 'vegan'
-  | 'kosher'
-  | 'halal';
+  'nut' | 'gluten' | 'dairy' | 'shellfish' | 'egg' | 'soy' | 'vegan' | 'kosher' | 'halal';
 export type RsvpStatus = 'attending' | 'declined' | 'pending';
+
+/** Seating rule from one guest to another; stored on one side only, read symmetrically. */
+export interface GuestRule {
+  type: 'apart' | 'together';
+  guestId: string;
+}
 
 export interface Guest {
   id: string;
@@ -23,6 +21,8 @@ export interface Guest {
   allergyFlags?: AllergyFlag[];
   /** Tracks whether the guest has confirmed, declined, or not yet responded. */
   rsvpStatus?: RsvpStatus;
+  /** Keep-apart / seat-together rules; advisory (drives table warning badges only). */
+  rules?: GuestRule[];
 }
 
 export interface TableSpec {

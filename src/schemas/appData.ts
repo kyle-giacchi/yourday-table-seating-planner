@@ -45,6 +45,11 @@ export const AllergyFlagSchema = z.enum([
 ]);
 export const RsvpStatusSchema = z.enum(['attending', 'declined', 'pending']);
 
+export const GuestRuleSchema = z.object({
+  type: z.enum(['apart', 'together']),
+  guestId: z.string(),
+});
+
 export const GuestSchema = z
   .object({
     id: z.string(),
@@ -56,6 +61,7 @@ export const GuestSchema = z
     dietaryNotes: z.string().max(500).optional(),
     allergyFlags: z.array(AllergyFlagSchema).optional(),
     rsvpStatus: RsvpStatusSchema.optional(),
+    rules: z.array(GuestRuleSchema).optional(),
   })
   .loose();
 

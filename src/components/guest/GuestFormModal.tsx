@@ -61,7 +61,9 @@ interface GuestFormModalProps {
 
 export const GuestFormModal = ({ open, onClose, editingGuest }: GuestFormModalProps) => {
   const { addGuest, updateGuest } = useSeating();
-  const { seatingData } = useSeatingData();
+  const { seatingData, setGuestRule, removeGuestRule } = useSeatingData();
+  const [ruleOther, setRuleOther] = useState('');
+  const [ruleType, setRuleType] = useState<'apart' | 'together'>('apart');
   const { toast } = useToast();
 
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
@@ -79,6 +81,20 @@ export const GuestFormModal = ({ open, onClose, editingGuest }: GuestFormModalPr
     const allMeals = ['No Meal Selected', ...Array.from(existingMeals)];
     return [...new Set(allMeals)].map((meal) => ({ value: meal, label: meal }));
   }, [allGuests]);
+
+  // Rules live on one guest each way, so show both directions for the guest being edited.
+  const rules = useMemo(() => {
+    if (!editingGuest) return [];
+    const byId = new Map(allGuests.map((g) => [g.id, g]));
+    const mine = byId.get(editingGuest.id)?.rules ?? [];
+    const found = mine.map((r) => ({ ...r, other: byId.get(r.guestId) }));
+    for (const g of allGuests) {
+      for (const r of g.rules ?? []) {
+        if (r.guestId === editingGuest.id) found.push({ type: r.type, guestId: g.id, other: g });
+      }
+    }
+    return found.filter((r) => r.other);
+  }, [allGuests, editingGuest]);
 
   useEffect(() => {
     if (editingGuest) {
@@ -314,6 +330,65 @@ export const GuestFormModal = ({ open, onClose, editingGuest }: GuestFormModalPr
               <option value="declined">Declined</option>
             </select>
           </div>
+
+          {editingGuest && (
+            <div className="space-y-2">
+              <Label>Seating rules</Label>
+              {rules.map((r) => (
+                <div key={r.guestId} className="flex items-center justify-between text-sm">
+                  <span>
+                    {r.type === 'apart' ? 'Keep apart from' : 'Seat with'} {r.other?.fullName}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remove rule with ${r.other?.fullName}`}
+                    onClick={() => removeGuestRule(editingGuest.id, r.guestId)}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              ))}
+              <div className="flex gap-2">
+                <select
+                  aria-label="Rule type"
+                  value={ruleType}
+                  onChange={(e) => setRuleType(e.target.value as 'apart' | 'together')}
+                  className="border-input bg-background rounded-md border px-2 py-2 text-sm"
+                >
+                  <option value="apart">Keep apart from</option>
+                  <option value="together">Seat with</option>
+                </select>
+                <select
+                  aria-label="Other guest"
+                  value={ruleOther}
+                  onChange={(e) => setRuleOther(e.target.value)}
+                  className="border-input bg-background min-w-0 flex-1 rounded-md border px-2 py-2 text-sm"
+                >
+                  <option value="">Select guest�</option>
+                  {allGuests
+                    .filter((g) => g.id !== editingGuest.id)
+                    .map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.fullName}
+                      </option>
+                    ))}
+                </select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!ruleOther}
+                  onClick={() => {
+                    setGuestRule(editingGuest.id, ruleOther, ruleType);
+                    setRuleOther('');
+                  }}
+                >
+                  Add
+                </Button>
+              </div>
+            </div>
+          )}
 
           <div className="flex gap-2 pt-4">
             <Button type="submit" className="flex-1">
