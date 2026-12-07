@@ -1,3 +1,4 @@
+import { seatsToDraw } from '@/lib/capacityChecker';
 import type { Guest, Table } from '@/types/seating';
 import type { BanquetSummaryData } from '@/types/banquet';
 
@@ -15,20 +16,20 @@ const getTableTypeSummary = (tables: Table[]): TableTypeSummary[] => {
     }
     const entry = typeMap.get(type)!;
     entry.count += 1;
-    entry.totalSeats += table.capacity;
+    entry.totalSeats += seatsToDraw(table);
   }
   return Array.from(typeMap.values()).sort((a, b) => b.count - a.count);
 };
 
 const getExtraSeatTables = (tables: Table[]): ExtraSeatTable[] =>
   tables
-    .filter((table) => table.capacity > table.defaultChairs)
+    .filter((table) => seatsToDraw(table) > table.defaultChairs)
     .map((table) => ({
       tableNumber: table.tableNumber,
       tableName: table.name,
       defaultSeats: table.defaultChairs,
-      currentSeats: table.capacity,
-      extraSeats: table.capacity - table.defaultChairs,
+      currentSeats: seatsToDraw(table),
+      extraSeats: seatsToDraw(table) - table.defaultChairs,
     }))
     .sort((a, b) => a.tableNumber - b.tableNumber);
 
@@ -67,7 +68,7 @@ const getTableAssignments = (tables: Table[]): TableAssignment[] =>
       tableName: table.name,
       tableSize: table.tableSize,
       shape: table.shape,
-      capacity: table.capacity,
+      capacity: seatsToDraw(table),
       defaultChairs: table.defaultChairs,
       isHeadTable: table.isHeadTable,
       guests: table.guests
@@ -86,7 +87,7 @@ const getTableAssignments = (tables: Table[]): TableAssignment[] =>
     });
 
 const getTotalChairsNeeded = (tables: Table[]): number =>
-  tables.reduce((total, table) => total + table.capacity, 0);
+  tables.reduce((total, table) => total + seatsToDraw(table), 0);
 
 export const buildBanquetSummary = (
   tables: Table[],

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { LocalStorageRepository } from '@/services/DataRepository';
+import { LocalStorageRepository, STORAGE_KEY } from '@/services/DataRepository';
 
 describe('LocalStorageRepository — assets backward compatibility', () => {
   beforeEach(() => {
@@ -43,7 +43,7 @@ describe('LocalStorageRepository — assets backward compatibility', () => {
       },
       // no `assets` field on purpose
     };
-    localStorage.setItem('lovable-seating-app-data', JSON.stringify(legacy));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(legacy));
 
     const repo = new LocalStorageRepository();
     const data = repo.loadAppData();
@@ -97,14 +97,14 @@ describe('LocalStorageRepository — assets backward compatibility', () => {
       },
       // no `assets` field on purpose — exercises the migration-branch normalization
     };
-    localStorage.setItem('lovable-seating-app-data', JSON.stringify(legacyOlderVersion));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(legacyOlderVersion));
 
     const repo = new LocalStorageRepository();
     const data = repo.loadAppData();
     expect(data.assets).toEqual([]);
 
     // Migration re-persists the upgraded blob — verify the stored JSON includes assets
-    const persisted = JSON.parse(localStorage.getItem('lovable-seating-app-data')!);
+    const persisted = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
     expect(persisted.assets).toEqual([]);
   });
 });

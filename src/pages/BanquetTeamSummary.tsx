@@ -11,6 +11,8 @@ import { PartiesCard } from '@/components/banquet/PartiesCard';
 import { TableCardGrid } from '@/components/banquet/TableCardGrid';
 import { buildSummaryViewModel } from '@/utils/summaryViewModel';
 import { useSeating } from '@/hooks/useSeating';
+import { countPendingRsvps } from '@/hooks/useSummaryData';
+import { withoutDeclined } from '@/utils/seatingModel';
 
 const EmptyState = () => (
   <div className="flex min-h-[60vh] flex-col items-center justify-center gap-2 px-6 text-center">
@@ -36,10 +38,12 @@ const SummaryHeader = ({ vm }: { vm: ReturnType<typeof buildSummaryViewModel> })
 
 const PaidSummaryContent = () => {
   const { seatingData } = useSeating();
-  const vm = useMemo(
-    () => buildSummaryViewModel(seatingData.tables, seatingData.unassignedGuests),
-    [seatingData.tables, seatingData.unassignedGuests],
-  );
+  // Declined guests are excluded from every figure; pending RSVPs get their own KPI.
+  const vm = useMemo(() => {
+    const active = withoutDeclined(seatingData.tables, seatingData.unassignedGuests);
+    return buildSummaryViewModel(active.tables, active.guests);
+  }, [seatingData.tables, seatingData.unassignedGuests]);
+  const pendingRsvps = countPendingRsvps(seatingData.tables, seatingData.unassignedGuests);
 
   if (vm.summary.totalTables === 0 && vm.summary.totalGuests === 0) {
     return (
@@ -56,7 +60,7 @@ const PaidSummaryContent = () => {
 
         {vm.alerts.length > 0 && <SummaryAlertStrip alerts={vm.alerts} />}
 
-        <SummaryKpiRow vm={vm} />
+        <SummaryKpiRow vm={vm} pendingRsvps={pendingRsvps} />
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <MealDistributionCard

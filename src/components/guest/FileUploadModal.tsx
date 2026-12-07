@@ -7,10 +7,21 @@ import { Upload, FileText, CheckCircle, AlertCircle, X, Download } from 'lucide-
 import type { ParsedGuestData } from '@/lib/fileUtils';
 import { parseCSVFile, parseExcelFile, validateFileType } from '@/lib/fileUtils';
 import { useMealOptions } from '@/contexts/MealOptionsContext';
-import { processGuestImport } from '@/services/guestImportService';
+import { processGuestImport, type GuestImportResult } from '@/services/guestImportService';
 import { sanitizeGuestData } from '@/lib/security';
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const summaryParts = (r: GuestImportResult): string[] =>
+  [
+    r.newGuests.length > 0 && `${r.newGuests.length} new`,
+    r.updates.length > 0 && `${r.updates.length} updated`,
+    r.duplicateCount > 0 && plural(r.duplicateCount, 'duplicate'),
+    r.unmatchedTableCount > 0 && `${r.unmatchedTableCount} with unknown table`,
+    r.overCapacityCount > 0 && `${r.overCapacityCount} not seated (table full)`,
+  ].filter((p): p is string => !!p);
 
 interface FileUploadModalProps {
   open: boolean;
@@ -18,7 +29,7 @@ interface FileUploadModalProps {
 }
 
 export const FileUploadModal = ({ open, onClose }: FileUploadModalProps) => {
-  const { addGuest, updateGuest, seatingData } = useSeating();
+  const { importGuests, seatingData } = useSeating();
   const { mealOptions, addMealOptions } = useMealOptions();
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -98,11 +109,11 @@ export const FileUploadModal = ({ open, onClose }: FileUploadModalProps) => {
             mealSelection: raw.mealSelection,
           });
           return {
+            ...raw,
             firstName: cleaned.firstName ?? raw.firstName,
             lastName: cleaned.lastName ?? raw.lastName,
             partyName: cleaned.party ?? raw.partyName,
             mealSelection: cleaned.mealSelection,
-            table: raw.table,
           };
         });
 
@@ -147,58 +158,17 @@ export const FileUploadModal = ({ open, onClose }: FileUploadModalProps) => {
         parsedData,
         allExistingGuests,
         mealOptions.map((m) => m.label),
+        seatingData.tables,
       );
 
-      let addedCount = 0;
-      let updatedCount = 0;
-
-      for (let i = 0; i < importResult.guests.length; i++) {
-        const guestData = importResult.guests[i];
-        const raw = parsedData[i];
-
-        // Determine whether this is a new guest or an update by matching against
-        // the existing roster with the same key logic used in the service
-        const existingGuest = allExistingGuests.find((existing) => {
-          const parts = existing.fullName.split(' ');
-          const fn = parts[0] ?? '';
-          const ln = parts.slice(1).join(' ');
-          return (
-            fn.toLowerCase() === (raw.firstName ?? '').toLowerCase() &&
-            ln.toLowerCase() === (raw.lastName ?? '').toLowerCase() &&
-            existing.party.toLowerCase() === (raw.partyName ?? '').toLowerCase()
-          );
-        });
-
-        if (existingGuest) {
-          updateGuest(existingGuest.id, {
-            fullName: guestData.fullName,
-            mealSelection: guestData.mealSelection || existingGuest.mealSelection,
-            party: guestData.party,
-          });
-          updatedCount++;
-        } else {
-          addGuest({
-            fullName: guestData.fullName,
-            mealSelection: guestData.mealSelection || 'No Meal Selected',
-            party: guestData.party,
-          });
-          addedCount++;
-        }
-      }
+      importGuests(importResult);
 
       // Register any newly discovered meal types from the import
       if (importResult.newMealTypes.length > 0) {
         addMealOptions(importResult.newMealTypes);
       }
 
-      const parts: string[] = [];
-      if (addedCount > 0) parts.push(`${addedCount} new`);
-      if (updatedCount > 0) parts.push(`${updatedCount} updated`);
-      if (importResult.duplicateCount > 0) {
-        parts.push(
-          `${importResult.duplicateCount} duplicate${importResult.duplicateCount === 1 ? '' : 's'}`,
-        );
-      }
+      const parts = summaryParts(importResult);
       toast({
         title: 'Upload Complete',
         description: parts.length > 0 ? parts.join(' · ') : 'No guests imported',
@@ -390,9 +360,10 @@ export const FileUploadModal = ({ open, onClose }: FileUploadModalProps) => {
                     </tr>
                   </thead>
                   <tbody>
-                    {parsedData.map((guest) => (
+                    {parsedData.map((guest, row) => (
                       <tr
-                        key={`${guest.firstName}-${guest.lastName}-${guest.partyName}`}
+                        // Identical rows are legal; the preview list never reorders.
+                        key={`${row}-${guest.firstName}-${guest.lastName}`}
                         className="hover:bg-muted/50 border-b"
                       >
                         <td className="px-3 py-2">

@@ -12,7 +12,7 @@ import { GuestCard } from './GuestCard';
 import { PartyCard } from '../table-view/PartyCard';
 import { startGuestDrag, startPartyDrag } from '@/utils/dragUtils';
 import { parseDragData } from '@/types/dragDrop';
-import { guestsForMove } from '@/utils/seatingModel';
+import { guestsForMove, isDeclined } from '@/utils/seatingModel';
 
 const VIRTUAL_THRESHOLD = 50;
 
@@ -41,23 +41,29 @@ export const UnifiedAssignmentPanel = ({
   const guestScrollRef = useRef<HTMLDivElement>(null);
   const partyScrollRef = useRef<HTMLDivElement>(null);
 
+  // Declined guests stay on the guest list but are never offered for seating.
+  const unassigned = useMemo(
+    () => seatingData.unassignedGuests.filter((g) => !isDeclined(g)),
+    [seatingData.unassignedGuests],
+  );
+
   // Get enhanced parties from unassigned guests with assignment status
   const enhancedParties = useMemo(() => {
-    return getEnhancedPartiesFromGuests(seatingData.unassignedGuests, seatingData.tables);
-  }, [seatingData.unassignedGuests, seatingData.tables]);
+    return getEnhancedPartiesFromGuests(unassigned, seatingData.tables);
+  }, [unassigned, seatingData.tables]);
 
   // Filter data based on search term
   const filteredGuests = useMemo(() => {
-    if (!searchTerm) return seatingData.unassignedGuests;
+    if (!searchTerm) return unassigned;
 
     const lowerSearch = searchTerm.toLowerCase();
-    return seatingData.unassignedGuests.filter(
+    return unassigned.filter(
       (guest) =>
         guest.fullName.toLowerCase().includes(lowerSearch) ||
         guest.party.toLowerCase().includes(lowerSearch) ||
         guest.mealSelection.toLowerCase().includes(lowerSearch),
     );
-  }, [seatingData.unassignedGuests, searchTerm]);
+  }, [unassigned, searchTerm]);
 
   const filteredParties = useMemo(() => {
     if (!searchTerm) return enhancedParties;
@@ -130,8 +136,7 @@ export const UnifiedAssignmentPanel = ({
   };
 
   const currentCount = assignmentMode === 'guest' ? filteredGuests.length : filteredParties.length;
-  const totalCount =
-    assignmentMode === 'guest' ? seatingData.unassignedGuests.length : enhancedParties.length;
+  const totalCount = assignmentMode === 'guest' ? unassigned.length : enhancedParties.length;
 
   return (
     <Card

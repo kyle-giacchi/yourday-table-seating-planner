@@ -8,6 +8,8 @@ import { SeatingDataProvider } from '@/contexts/SeatingDataProvider';
 import { AssignmentProvider } from '@/contexts/AssignmentProvider';
 import { UIStateProvider } from '@/contexts/UIStateProvider';
 import { RoomProvider } from '@/contexts/RoomProvider';
+import { STORAGE_KEY } from '@/services/DataRepository';
+import { CURRENT_VERSION } from '@/utils/migrations';
 
 let counter = 0;
 const nextId = () => `test-${++counter}`;
@@ -43,6 +45,13 @@ export const createMockSeatingData = (overrides: Partial<SeatingData> = {}): Sea
   unassignedGuests: [],
   ...overrides,
 });
+
+/** Seed localStorage so the next AppDataProvider mount loads these tables/guests. */
+export const seedAppData = (tables: Table[] = [], guests: Guest[] = []) =>
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ version: CURRENT_VERSION, lastModified: 0, tables, guests, assets: [] }),
+  );
 
 export const TestProviders = ({ children }: { children: React.ReactNode }) => (
   <MemoryRouter>

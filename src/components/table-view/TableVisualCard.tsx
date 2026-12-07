@@ -1,13 +1,15 @@
+import { occupancyState, seatsToDraw } from '@/lib/capacityChecker';
 import React, { useRef, useState } from 'react';
 import type { Table, Guest } from '@/types/seating';
 import { parseTableDimensions } from '@/components/seating/utils/dimensionParser';
 import { useSeating } from '@/hooks/useSeating';
 import { getPartyColor } from '@/utils/partyColor';
-import { startGuestDrag } from '@/utils/dragUtils';
+import { usePartyReorder } from '@/hooks/usePartyReorder';
+import { useSeatedDrag } from '@/hooks/useSeatedDrag';
 import { parseDragData, reorderPartyName } from '@/types/dragDrop';
 import { previewPartyBlock } from '@/utils/seatingModel';
 import { CapacityPill } from './CapacityPill';
-import { SplitPartyModal } from '@/components/common/SplitPartyModal';
+import { ConstraintBadge } from './ConstraintBadge';
 
 interface TableVisualCardProps {
   table: Table;
@@ -127,7 +129,7 @@ const SeatSlot = ({
   isPreview,
   previewColor,
 }: SeatSlotProps) => {
-  const { setIsDraggingGuest, setIsDraggingSeated, setSeatDragInfo } = useSeating();
+  const { dragGuest, endDrag } = useSeatedDrag(tableId);
 
   if (!guest) {
     const previewStyle =
@@ -163,17 +165,8 @@ const SeatSlot = ({
         draggable
         title={tooltip}
         aria-label={`${guest.fullName}, ${guest.party ?? 'no party'}.`}
-        onDragStart={(e) => {
-          setIsDraggingGuest(true);
-          setIsDraggingSeated(true);
-          setSeatDragInfo({ partyName: guest.party, sourceTableId: tableId });
-          startGuestDrag(e, guest, tableId);
-        }}
-        onDragEnd={() => {
-          setIsDraggingGuest(false);
-          setIsDraggingSeated(false);
-          setSeatDragInfo(null);
-        }}
+        onDragStart={(e) => dragGuest(e, guest)}
+        onDragEnd={endDrag}
         className="absolute flex cursor-grab items-center justify-center active:cursor-grabbing"
         style={{
           left: seat.dotX,
@@ -214,10 +207,11 @@ const SeatSlot = ({
 };
 
 const cardSurfaceClass = (occupancy: number, recommended: number, max: number): string => {
-  if (occupancy === 0) return 'bg-card opacity-75';
-  if (occupancy > max) return 'bg-destructive/5';
-  if (occupancy > recommended) return 'bg-warning/5';
-  if (occupancy >= recommended) return 'bg-success/5';
+  const state = occupancyState(occupancy, recommended, max);
+  if (state === 'empty') return 'bg-card opacity-75';
+  if (state === 'overMax') return 'bg-destructive/5';
+  if (state === 'overDefault' || state === 'full') return 'bg-warning/5';
+  if (state === 'atDefault') return 'bg-success/5';
   return 'bg-card';
 };
 
@@ -230,19 +224,12 @@ const seatPreview = (
     ? previewPartyBlock(table.guests, info.partyName, hoveredSeatIndex)
     : null;
 
-interface PendingReorder {
-  partyName: string;
-  targetIndex: number;
-  splitPartyName: string;
-}
-
 export const TableVisualCard = ({ table, onDrop, onDragOver }: TableVisualCardProps) => {
-  const { isDraggingGuest, reorderPartyInTable, seatDragInfo } = useSeating();
-  const [dragDepth, setDragDepth] = useState(0);
+  const { seatDragInfo } = useSeating();
+  const { tryReorderToIndex, isOver, resetDragDepth, dragEnterLeave, dragRing, splitModal } =
+    usePartyReorder(table);
   const [hoveredSeatIndex, setHoveredSeatIndex] = useState<number | null>(null);
-  const [pendingReorder, setPendingReorder] = useState<PendingReorder | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
-  const isOver = dragDepth > 0;
 
   // Landing-zone preview: highlight the range of seats where the moving party will land
   const previewRange = seatPreview(table, seatDragInfo, hoveredSeatIndex);
@@ -253,7 +240,7 @@ export const TableVisualCard = ({ table, onDrop, onDragOver }: TableVisualCardPr
   const isRound = table.shape === 'round';
   const dims = parseTableDimensions(table.tableSize, isRound);
   const occupancy = table.guests.length;
-  const capacity = table.capacity;
+  const capacity = seatsToDraw(table);
 
   const scale = isRound
     ? Math.min(58 / (dims.width / 2), 1.2)
@@ -268,12 +255,6 @@ export const TableVisualCard = ({ table, onDrop, onDragOver }: TableVisualCardPr
     ? computeRoundSeats(cx, cy, tableW / 2, capacity)
     : computeRectSeats(cx - tableW / 2, cy - tableH / 2, tableW, tableH, capacity);
 
-  const dragRing = isOver
-    ? 'ring-2 ring-primary ring-offset-2 ring-offset-background'
-    : isDraggingGuest
-      ? 'ring-2 ring-primary/30'
-      : '';
-
   const surfaceClass = cardSurfaceClass(occupancy, table.defaultChairs, table.maxChairs);
 
   const tableFill = isOver ? 'hsl(var(--primary) / 0.18)' : 'hsl(var(--muted))';
@@ -283,39 +264,30 @@ export const TableVisualCard = ({ table, onDrop, onDragOver }: TableVisualCardPr
   // Parse drag data to detect intra-table reorder vs cross-table/panel assign
   const handleSeatDrop = (e: React.DragEvent, targetIndex: number) => {
     setHoveredSeatIndex(null);
-    setDragDepth(0);
+    resetDragDepth();
     const data = parseDragData(e.dataTransfer.getData('application/json'));
     const partyName = reorderPartyName(data, table.id);
     // Cross-table or from-panel drop — defer to card-level assign logic
     if (!partyName) return onDrop(e, table.id);
 
-    const preview = previewPartyBlock(table.guests, partyName, targetIndex);
-    if (preview?.splitPartyName) {
-      setPendingReorder({
-        partyName,
-        targetIndex: preview.target,
-        splitPartyName: preview.splitPartyName,
-      });
-      return;
-    }
-    reorderPartyInTable(table.id, partyName, targetIndex); // clamps; no-op if party absent
+    tryReorderToIndex(partyName, targetIndex);
   };
 
   return (
     <div
       className={`border-border rounded-lg border p-4 shadow-xs transition-all duration-150 hover:shadow-md ${surfaceClass} ${dragRing}`}
       onDrop={(e) => {
-        setDragDepth(0);
+        resetDragDepth();
         onDrop(e, table.id);
       }}
       onDragOver={onDragOver}
-      onDragEnter={() => setDragDepth((d) => d + 1)}
-      onDragLeave={() => setDragDepth((d) => Math.max(0, d - 1))}
+      {...dragEnterLeave}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
         <h3 className="text-foreground truncate font-semibold">
           {table.name || `Table ${table.id.replace('table-', '')}`}
         </h3>
+        <ConstraintBadge tableId={table.id} />
         <CapacityPill
           occupancy={occupancy}
           recommended={table.defaultChairs}
@@ -427,18 +399,7 @@ export const TableVisualCard = ({ table, onDrop, onDragOver }: TableVisualCardPr
         ))}
       </div>
 
-      {pendingReorder && (
-        <SplitPartyModal
-          isOpen={true}
-          onClose={() => setPendingReorder(null)}
-          onConfirm={() => {
-            reorderPartyInTable(table.id, pendingReorder.partyName, pendingReorder.targetIndex);
-            setPendingReorder(null);
-          }}
-          splitPartyName={pendingReorder.splitPartyName}
-          movingPartyName={pendingReorder.partyName}
-        />
-      )}
+      {splitModal}
     </div>
   );
 };

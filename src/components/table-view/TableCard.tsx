@@ -1,15 +1,17 @@
+import { seatsToDraw } from '@/lib/capacityChecker';
 import React, { useState } from 'react';
+import { usePartyReorder } from '@/hooks/usePartyReorder';
+import { useSeatedDrag } from '@/hooks/useSeatedDrag';
 import type { Table, Guest } from '@/types/seating';
 import { getPartiesFromGuests, getPartyAssignmentStatus, samePartyName } from '@/utils/partyUtils';
 import { Split, X } from 'lucide-react';
 import { useSeating } from '@/hooks/useSeating';
 import type { TableDisplayMode } from './DisplayModeToggle';
 import { CapacityPill } from './CapacityPill';
-import { startGuestDrag, startPartyDrag } from '@/utils/dragUtils';
+import { ConstraintBadge } from './ConstraintBadge';
 import { parseDragData, reorderPartyName } from '@/types/dragDrop';
 import { partyInsertIndex, previewPartyBlock } from '@/utils/seatingModel';
 import { getPartyColor } from '@/utils/partyColor';
-import { SplitPartyModal } from '@/components/common/SplitPartyModal';
 
 const EMPTY_GUESTS: Guest[] = [];
 const EMPTY_TABLES: Table[] = [];
@@ -46,24 +48,20 @@ const getPartyDisplayInfo = (
 };
 
 interface TableHeaderProps {
+  tableId: string;
   tableName: string;
   occupancy: number;
   recommended: number;
   max: number;
 }
 
-const TableHeader = ({ tableName, occupancy, recommended, max }: TableHeaderProps) => (
+const TableHeader = ({ tableId, tableName, occupancy, recommended, max }: TableHeaderProps) => (
   <div className="mb-2 flex items-center justify-between gap-2">
     <h3 className="text-foreground truncate font-semibold">{tableName}</h3>
+    <ConstraintBadge tableId={tableId} />
     <CapacityPill occupancy={occupancy} recommended={recommended} max={max} />
   </div>
 );
-
-interface PendingReorder {
-  partyName: string;
-  targetIndex: number;
-  splitPartyName: string;
-}
 
 // -----------------------------------------------------------------------------
 // By-Guest seat rows
@@ -79,7 +77,7 @@ interface SeatRowProps {
 }
 
 const SeatRow = ({ index, guest, tableId, isPreview, previewColor, onRemove }: SeatRowProps) => {
-  const { setIsDraggingGuest, setIsDraggingSeated, setSeatDragInfo } = useSeating();
+  const { dragGuest, endDrag } = useSeatedDrag(tableId);
 
   if (!guest) {
     const previewStyle =
@@ -110,17 +108,8 @@ const SeatRow = ({ index, guest, tableId, isPreview, previewColor, onRemove }: S
   return (
     <div
       draggable
-      onDragStart={(e) => {
-        setIsDraggingGuest(true);
-        setIsDraggingSeated(true);
-        setSeatDragInfo({ partyName: guest.party, sourceTableId: tableId });
-        startGuestDrag(e, guest, tableId);
-      }}
-      onDragEnd={() => {
-        setIsDraggingGuest(false);
-        setIsDraggingSeated(false);
-        setSeatDragInfo(null);
-      }}
+      onDragStart={(e) => dragGuest(e, guest)}
+      onDragEnd={endDrag}
       title={`${guest.fullName}${guest.party ? ` — ${guest.party}` : ''}\nDrag to reorder party or drag to assign panel to unassign`}
       className="group bg-muted/40 border-border/60 flex cursor-grab items-center gap-2 rounded border px-2 py-1.5 text-sm transition-all duration-100 active:cursor-grabbing"
       style={rowPreviewStyle}
@@ -178,7 +167,7 @@ const PartyRow = ({
   showInsertionLine,
   onRemove,
 }: PartyRowProps) => {
-  const { setIsDraggingGuest, setIsDraggingSeated, setSeatDragInfo } = useSeating();
+  const { dragParty, endDrag } = useSeatedDrag(tableId);
 
   return (
     <div className="relative">
@@ -190,17 +179,8 @@ const PartyRow = ({
       )}
       <div
         draggable
-        onDragStart={(e) => {
-          setIsDraggingGuest(true);
-          setIsDraggingSeated(true);
-          setSeatDragInfo({ partyName, sourceTableId: tableId });
-          startPartyDrag(e, partyName, partySize, tableId);
-        }}
-        onDragEnd={() => {
-          setIsDraggingGuest(false);
-          setIsDraggingSeated(false);
-          setSeatDragInfo(null);
-        }}
+        onDragStart={(e) => dragParty(e, partyName, partySize)}
+        onDragEnd={endDrag}
         title={info.tooltip ?? `Drag to reorder or drag to assign panel to unassign`}
         className={`group flex cursor-grab items-center justify-between gap-2 rounded px-3 py-2 transition-all duration-100 active:cursor-grabbing ${
           info.isPartial ? 'border-warning/30 bg-warning/10 border' : 'bg-muted/50'
@@ -294,7 +274,7 @@ interface ReorderHandlerArgs {
   hoveredPartyName: string | null;
   setHoveredSeatIndex: (i: number | null) => void;
   setHoveredPartyName: (name: string | null) => void;
-  setDragDepth: (v: number) => void;
+  resetDragDepth: () => void;
   tryReorderToIndex: (partyName: string, rawTargetIdx: number) => void;
 }
 
@@ -307,7 +287,7 @@ const useReorderHandlers = (args: ReorderHandlerArgs) => {
     hoveredPartyName,
     setHoveredSeatIndex,
     setHoveredPartyName,
-    setDragDepth,
+    resetDragDepth,
     tryReorderToIndex,
   } = args;
 
@@ -325,7 +305,7 @@ const useReorderHandlers = (args: ReorderHandlerArgs) => {
     e.preventDefault();
     e.stopPropagation();
     setHoveredSeatIndex(null);
-    setDragDepth(0);
+    resetDragDepth();
     tryReorderToIndex(partyName, seatIdx);
   };
 
@@ -349,7 +329,7 @@ const useReorderHandlers = (args: ReorderHandlerArgs) => {
     e.preventDefault();
     e.stopPropagation();
     setHoveredPartyName(null);
-    setDragDepth(0);
+    resetDragDepth();
     tryReorderToIndex(
       data.partyName,
       partyInsertIndex(table.guests, data.partyName, targetPartyName),
@@ -368,7 +348,7 @@ const useReorderHandlers = (args: ReorderHandlerArgs) => {
     e.preventDefault();
     e.stopPropagation();
     setHoveredPartyName(null);
-    setDragDepth(0);
+    resetDragDepth();
     tryReorderToIndex(data.partyName, table.guests.length); // clamped to the end
   };
 
@@ -405,11 +385,11 @@ export const TableCard = ({
   allTables = EMPTY_TABLES,
   displayMode = 'party',
 }: TableCardProps) => {
-  const { isDraggingGuest, removeGuestFromTable, reorderPartyInTable, seatDragInfo } = useSeating();
-  const [dragDepth, setDragDepth] = useState(0);
+  const { removeGuestFromTable, seatDragInfo } = useSeating();
+  const { tryReorderToIndex, resetDragDepth, dragEnterLeave, dragRing, splitModal } =
+    usePartyReorder(table);
   const [hoveredSeatIndex, setHoveredSeatIndex] = useState<number | null>(null);
   const [hoveredPartyName, setHoveredPartyName] = useState<string | null>(null);
-  const [pendingReorder, setPendingReorder] = useState<PendingReorder | null>(null);
 
   const parties = getPartiesFromGuests(table.guests);
   const occupancy = table.guests.length;
@@ -424,27 +404,6 @@ export const TableCard = ({
       : null;
   const previewColor = seatDragInfo ? getPartyColor(seatDragInfo.partyName) : null;
 
-  const dragClass =
-    dragDepth > 0
-      ? 'ring-2 ring-primary ring-offset-2 ring-offset-background'
-      : isDraggingGuest
-        ? 'ring-2 ring-primary/30'
-        : '';
-
-  const tryReorderToIndex = (partyName: string, rawTargetIdx: number) => {
-    const preview = previewPartyBlock(table.guests, partyName, rawTargetIdx);
-    if (!preview) return;
-    if (preview.splitPartyName) {
-      setPendingReorder({
-        partyName,
-        targetIndex: preview.target,
-        splitPartyName: preview.splitPartyName,
-      });
-      return;
-    }
-    reorderPartyInTable(table.id, partyName, preview.target);
-  };
-
   const handlers = useReorderHandlers({
     table,
     draggedFromThisTable,
@@ -453,22 +412,22 @@ export const TableCard = ({
     hoveredPartyName,
     setHoveredSeatIndex,
     setHoveredPartyName,
-    setDragDepth: (v) => setDragDepth(v),
+    resetDragDepth,
     tryReorderToIndex,
   });
 
   return (
     <div
-      className={`border-border bg-card min-h-[200px] rounded-lg border p-4 shadow-xs transition-all duration-150 hover:shadow-md ${dragClass}`}
+      className={`border-border bg-card min-h-[200px] rounded-lg border p-4 shadow-xs transition-all duration-150 hover:shadow-md ${dragRing}`}
       onDrop={(e) => {
-        setDragDepth(0);
+        resetDragDepth();
         onDrop(e, table.id);
       }}
       onDragOver={onDragOver}
-      onDragEnter={() => setDragDepth((d) => d + 1)}
-      onDragLeave={() => setDragDepth((d) => Math.max(0, d - 1))}
+      {...dragEnterLeave}
     >
       <TableHeader
+        tableId={table.id}
         tableName={tableName}
         occupancy={occupancy}
         recommended={table.defaultChairs}
@@ -480,11 +439,11 @@ export const TableCard = ({
 
       {displayMode === 'guest' ? (
         <div onDragLeave={() => setHoveredSeatIndex(null)}>
-          {table.capacity <= 0 ? (
+          {seatsToDraw(table) <= 0 ? (
             <DropPlaceholder text="Drop guests here" />
           ) : (
             <div className="space-y-1">
-              {Array.from({ length: table.capacity }, (_, i) => {
+              {Array.from({ length: seatsToDraw(table) }, (_, i) => {
                 const guest = table.guests[i];
                 const isPreview =
                   previewRange !== null && i >= previewRange.start && i <= previewRange.end;
@@ -524,18 +483,7 @@ export const TableCard = ({
         />
       )}
 
-      {pendingReorder && (
-        <SplitPartyModal
-          isOpen={true}
-          onClose={() => setPendingReorder(null)}
-          onConfirm={() => {
-            reorderPartyInTable(table.id, pendingReorder.partyName, pendingReorder.targetIndex);
-            setPendingReorder(null);
-          }}
-          splitPartyName={pendingReorder.splitPartyName}
-          movingPartyName={pendingReorder.partyName}
-        />
-      )}
+      {splitModal}
     </div>
   );
 };

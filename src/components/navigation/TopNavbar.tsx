@@ -12,8 +12,11 @@ import {
   Settings,
   Palette,
   RotateCcw,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import { NavLink } from './NavLink';
+import { EventSwitcher } from './EventSwitcher';
 import { ThemeColorPicker } from './ThemeColorPicker';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -30,7 +33,6 @@ import { downloadConfiguration } from '@/utils/configExportUtils';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
-import { safeLocalStorage } from '@/lib/safeStorage';
 
 const navigationItems = [
   { label: 'Room Layout', path: '/room-layout', icon: LayoutDashboard },
@@ -46,22 +48,45 @@ export const TopNavbar = () => {
   const navigate = useNavigate();
   const { selectedTheme, setSelectedTheme } = useColorTheme();
   const { toast } = useToast();
-  const { exportJson, importJson, discardPending } = useAppData();
+  const { exportJson, importJson, resetProject, undo, redo, canUndo, canRedo } = useAppData();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Clears the current event only; other events stay. Ctrl+Z undoes it.
   const handleRestart = () => {
     if (
       !window.confirm(
-        'Are you sure you want to restart? This will clear all your data including guests, tables, assets, and meal options.',
+        'Restart this event? This clears its guests, tables and assets (Ctrl+Z undoes it). Other events are not affected.',
       )
     ) {
       return;
     }
-    discardPending();
-    safeLocalStorage.clear();
+    resetProject();
     navigate('/');
-    window.location.reload();
   };
+
+  const undoRedo = (
+    <div className="flex items-center">
+      {(
+        [
+          ['Undo', Undo2, undo, canUndo],
+          ['Redo', Redo2, redo, canRedo],
+        ] as const
+      ).map(([label, Icon, run, enabled]) => (
+        <Button
+          key={label}
+          variant="ghost"
+          size="icon"
+          aria-label={label}
+          title={label}
+          disabled={!enabled}
+          onClick={run}
+          className="text-muted-foreground hover:bg-primary/10 hover:text-primary h-9 w-9"
+        >
+          <Icon className="h-4 w-4" />
+        </Button>
+      ))}
+    </div>
+  );
 
   const handleDownload = () => {
     try {
@@ -150,6 +175,8 @@ export const TopNavbar = () => {
 
           {/* Right — Actions + Auth (desktop) */}
           <div className="hidden items-center gap-1 md:flex">
+            <EventSwitcher />
+            {undoRedo}
             {/* Settings dropdown */}
             <DropdownMenu
               onOpenChange={(open) => {
@@ -220,7 +247,8 @@ export const TopNavbar = () => {
           </div>
 
           {/* Mobile menu button */}
-          <div className="md:hidden">
+          <div className="flex items-center gap-1 md:hidden">
+            {undoRedo}
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               className="focus:ring-primary text-muted-foreground hover:bg-muted hover:text-foreground rounded-md p-2 focus:ring-2 focus:outline-hidden"
@@ -255,6 +283,10 @@ export const TopNavbar = () => {
                   </Link>
                 );
               })}
+            </div>
+
+            <div className="border-border border-t px-2 pt-3 pb-1">
+              <EventSwitcher />
             </div>
 
             {/* Settings section */}

@@ -21,6 +21,9 @@ export interface ExportGuestData {
   partyName: string;
   mealSelection: string;
   table: string;
+  allergies: string;
+  dietaryNotes: string;
+  rsvp: string;
 }
 
 export const generateGuestExportData = (guests: Guest[], tables: Table[]): ExportGuestData[] => {
@@ -44,6 +47,9 @@ export const generateGuestExportData = (guests: Guest[], tables: Table[]): Expor
       partyName: guest.party,
       mealSelection: guest.mealSelection || 'No Meal Selected',
       table: guest.assignedTableName || 'Unassigned',
+      allergies: (guest.allergyFlags ?? []).join('; '),
+      dietaryNotes: guest.dietaryNotes ?? '',
+      rsvp: guest.rsvpStatus ?? '',
     };
   });
 };
@@ -58,11 +64,24 @@ export const exportGuestsToCSV = (guests: Guest[], tables: Table[]): void => {
     sanitizeCSVCell(guest.partyName),
     sanitizeCSVCell(guest.mealSelection),
     sanitizeCSVCell(guest.table),
+    sanitizeCSVCell(guest.allergies),
+    sanitizeCSVCell(guest.dietaryNotes),
+    sanitizeCSVCell(guest.rsvp),
   ]);
 
   // Add header row (headers are static strings, no injection risk, but sanitize for consistency)
   const csvWithHeader = [
-    ['First Name', 'Last Name', 'Party Name', 'Meal Selection', 'Table'],
+    [
+      'First Name',
+      'Last Name',
+      'Party Name',
+      'Meal Selection',
+      'Table',
+      'Allergies',
+      'Dietary Notes',
+      'RSVP',
+    ],
+
     ...csvData,
   ];
 

@@ -1,7 +1,9 @@
 import React, { useRef, useState } from 'react';
+import { useAppData } from '@/contexts/AppDataContext';
+import { ToastAction } from '@/components/ui/toast';
 import { useSeatingData } from '@/contexts/SeatingDataContext';
 import { toast } from '@/hooks/use-toast';
-import { TableAssignmentContext, type LastAssignment } from '@/hooks/useTableAssignment';
+import { TableAssignmentContext } from '@/hooks/useTableAssignment';
 import { CapacityModal } from '@/components/common/CapacityModal';
 import { CapacityStatus } from '@/lib/capacityChecker';
 import { parseDragData, type DragData } from '@/types/dragDrop';
@@ -14,11 +16,11 @@ const describeMove = (data: DragData, plan: AssignmentPlan, guestName: string | 
 
 /**
  * Owns guest/party → table assignment for the whole app: one capacity-confirm
- * modal, one undo slot. Every drop site and assign menu goes through `assign`.
+ * modal, a toast with an Undo action (global undo). Every drop site and assign menu goes through `assign`.
  */
 export const AssignmentProvider = ({ children }: { children: React.ReactNode }) => {
   const { seatingData, moveGuests } = useSeatingData();
-  const [lastAssignment, setLastAssignment] = useState<LastAssignment | null>(null);
+  const { undo } = useAppData();
   const [pendingPlan, setPendingPlan] = useState<AssignmentPlan | null>(null);
   const resolveRef = useRef<((ok: boolean) => void) | null>(null);
 
@@ -44,8 +46,6 @@ export const AssignmentProvider = ({ children }: { children: React.ReactNode }) 
       ...seatingData.tables.flatMap((t) => t.guests),
     ].find((g) => g.id === guestIds[0])?.fullName;
     const label = describeMove(data, plan, guestName);
-    const fromTableId =
-      seatingData.tables.find((t) => t.guests.some((g) => g.id === guestIds[0]))?.id ?? null;
 
     if (capacity.status === CapacityStatus.EXCEEDS_MAXIMUM) {
       toast({
@@ -60,7 +60,6 @@ export const AssignmentProvider = ({ children }: { children: React.ReactNode }) 
     }
 
     moveGuests(guestIds, tableId);
-    setLastAssignment({ guestIds, fromTableId, label, tableName: table.name });
     const seats =
       capacity.status === CapacityStatus.EXCEEDS_DEFAULT
         ? ` (${capacity.newCount}/${capacity.maxCapacity} seats)`
@@ -68,6 +67,11 @@ export const AssignmentProvider = ({ children }: { children: React.ReactNode }) 
     toast({
       title: data.type === 'party' ? 'Party assigned' : 'Guest assigned',
       description: `${label} added to ${table.name}${seats}`,
+      action: (
+        <ToastAction altText="Undo assignment" onClick={undo}>
+          Undo
+        </ToastAction>
+      ),
     });
     return true;
   };
@@ -79,20 +83,8 @@ export const AssignmentProvider = ({ children }: { children: React.ReactNode }) 
     return data ? assign(data, tableId) : Promise.resolve(false);
   };
 
-  const undoLastAssignment = () => {
-    if (!lastAssignment) return;
-    moveGuests(lastAssignment.guestIds, lastAssignment.fromTableId);
-    toast({
-      title: 'Undid last assignment',
-      description: `Removed ${lastAssignment.label} from ${lastAssignment.tableName}`,
-    });
-    setLastAssignment(null);
-  };
-
   return (
-    <TableAssignmentContext.Provider
-      value={{ assign, dropOnTable, lastAssignment, undoLastAssignment }}
-    >
+    <TableAssignmentContext.Provider value={{ assign, dropOnTable }}>
       {children}
       {pendingPlan && (
         <CapacityModal

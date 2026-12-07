@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { LocalStorageRepository } from '@/services/DataRepository';
 import type { ColorTheme } from '@/types/appData';
 import { CURRENT_VERSION } from '@/utils/migrations';
+import { STORAGE_KEY } from '@/services/DataRepository';
+import { APP_DATA_BACKUP_KEY } from '@/lib/storageKeys';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -73,7 +75,7 @@ describe('LocalStorageRepository', () => {
     });
 
     it('loads valid stored data', () => {
-      localStorage.setItem('lovable-seating-app-data', JSON.stringify(VALID_APP_DATA));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(VALID_APP_DATA));
       const data = repo.loadAppData();
       expect(data.version).toBe(CURRENT_VERSION);
       expect(data.guests).toHaveLength(1);
@@ -81,7 +83,7 @@ describe('LocalStorageRepository', () => {
     });
 
     it('returns defaults when stored data is invalid JSON', () => {
-      localStorage.setItem('lovable-seating-app-data', 'this is not json {{{');
+      localStorage.setItem(STORAGE_KEY, 'this is not json {{{');
       const data = repo.loadAppData();
       // Should fall back to empty defaults
       expect(data.guests).toEqual([]);
@@ -90,7 +92,7 @@ describe('LocalStorageRepository', () => {
 
     it('returns defaults when stored value is completely empty', () => {
       // Ensure nothing was set
-      localStorage.removeItem('lovable-seating-app-data');
+      localStorage.removeItem(STORAGE_KEY);
       const data = repo.loadAppData();
       expect(data.version).toBe(CURRENT_VERSION);
       expect(Array.isArray(data.tables)).toBe(true);
@@ -105,7 +107,7 @@ describe('LocalStorageRepository', () => {
   describe('saveAppData', () => {
     it('saves valid data to localStorage', () => {
       repo.saveAppData(VALID_APP_DATA as any);
-      const stored = localStorage.getItem('lovable-seating-app-data');
+      const stored = localStorage.getItem(STORAGE_KEY);
       expect(stored).not.toBeNull();
       const parsed = JSON.parse(stored!);
       expect(parsed.guests[0].fullName).toBe('Alice Test');
@@ -114,7 +116,7 @@ describe('LocalStorageRepository', () => {
     it('updates lastModified when saving', () => {
       const before = Date.now();
       repo.saveAppData(VALID_APP_DATA as any);
-      const stored = JSON.parse(localStorage.getItem('lovable-seating-app-data')!);
+      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
       expect(stored.lastModified).toBeGreaterThanOrEqual(before);
     });
 
@@ -122,7 +124,7 @@ describe('LocalStorageRepository', () => {
       // @ts-expect-error — deliberately passing null to test rejection
       repo.saveAppData(null);
       // Nothing should have been written
-      expect(localStorage.getItem('lovable-seating-app-data')).toBeNull();
+      expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
     });
   });
 
@@ -212,7 +214,7 @@ describe('LocalStorageRepository', () => {
 
   describe('exportConfiguration / importConfiguration', () => {
     it('exportConfiguration returns a JSON string', () => {
-      const json = repo.exportConfiguration();
+      const json = repo.exportConfiguration(repo.loadAppData());
       expect(typeof json).toBe('string');
       const parsed = JSON.parse(json);
       expect(parsed).toHaveProperty('version');
@@ -221,7 +223,7 @@ describe('LocalStorageRepository', () => {
     });
 
     it('exportConfiguration includes exportDate', () => {
-      const json = repo.exportConfiguration();
+      const json = repo.exportConfiguration(repo.loadAppData());
       const parsed = JSON.parse(json);
       expect(parsed).toHaveProperty('exportDate');
     });
@@ -229,7 +231,7 @@ describe('LocalStorageRepository', () => {
     it('round-trips a valid configuration', () => {
       // Save known data first
       repo.saveAppData(VALID_APP_DATA as any);
-      const exported = repo.exportConfiguration();
+      const exported = repo.exportConfiguration(repo.loadAppData());
 
       // Clear storage and re-import
       localStorage.clear();
@@ -359,8 +361,6 @@ describe('LocalStorageRepository', () => {
   // ---------------------------------------------------------------------------
 
   describe('loadAppData per-slice validation', () => {
-    const STORAGE_KEY = 'lovable-seating-app-data';
-
     it('resets only the tables slice when it is corrupt, keeping guests intact', () => {
       const seeded = {
         ...VALID_APP_DATA,
@@ -417,5 +417,41 @@ describe('LocalStorageRepository', () => {
       expect(loaded.assets).toHaveLength(0);
       expect(loaded.guests).toHaveLength(1);
     });
+  });
+
+  describe('backup on failed load', () => {
+    it.each([
+      ['corrupt JSON', '{not json'],
+      ['unknown version', JSON.stringify({ ...VALID_APP_DATA, version: '0.0.0-unknown' })],
+      [
+        'one invalid guest',
+        JSON.stringify({ ...VALID_APP_DATA, guests: [...VALID_APP_DATA.guests, { id: 5 }] }),
+      ],
+    ])('copies %s to the backup key and keeps the first backup', (_n, raw) => {
+      localStorage.setItem(STORAGE_KEY, raw);
+      expect(repo.loadAppData().guests).toHaveLength(0);
+      expect(repo.backedUpOnLoad).toBe(true);
+      expect(localStorage.getItem(APP_DATA_BACKUP_KEY)).toBe(raw);
+
+      localStorage.setItem(STORAGE_KEY, '{also bad');
+      repo.loadAppData();
+      expect(localStorage.getItem(APP_DATA_BACKUP_KEY)).toBe(raw);
+    });
+
+    it('does not back up valid data', () => {
+      repo.saveAppData(VALID_APP_DATA as any);
+      repo.loadAppData();
+      expect(repo.backedUpOnLoad).toBe(false);
+      expect(localStorage.getItem(APP_DATA_BACKUP_KEY)).toBeNull();
+    });
+  });
+
+  it('saveAppData returns false when the write fails', () => {
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    expect(repo.saveAppData(VALID_APP_DATA as any)).toBe(false);
+    spy.mockRestore();
+    expect(repo.saveAppData(VALID_APP_DATA as any)).toBe(true);
   });
 });

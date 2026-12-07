@@ -8,6 +8,9 @@ export interface ParsedGuestData {
   partyName: string;
   mealSelection?: string;
   table?: string;
+  allergies?: string;
+  dietaryNotes?: string;
+  rsvp?: string;
 }
 
 export interface FileParseResult {
@@ -74,8 +77,8 @@ const parseGuestRow = (row: unknown, rowNumber: number): RowOutcome => {
   const firstName = row[0]?.toString().trim();
   const lastName = row[1]?.toString().trim();
   const partyName = row[2]?.toString().trim();
-  const mealSelection = row[3]?.toString().trim() || undefined;
-  const table = row[4]?.toString().trim() || undefined;
+  const opt = (i: number) => row[i]?.toString().trim() || undefined;
+  const [mealSelection, table, allergies, dietaryNotes, rsvp] = [3, 4, 5, 6, 7].map(opt);
 
   if (!firstName || !lastName || !partyName) {
     return {
@@ -83,7 +86,10 @@ const parseGuestRow = (row: unknown, rowNumber: number): RowOutcome => {
       message: `Row ${rowNumber}: Missing required fields (First Name, Last Name, or Party Name)`,
     };
   }
-  return { kind: 'ok', row: { firstName, lastName, partyName, mealSelection, table } };
+  return {
+    kind: 'ok',
+    row: { firstName, lastName, partyName, mealSelection, table, allergies, dietaryNotes, rsvp },
+  };
 };
 
 /**
@@ -104,7 +110,7 @@ const processRows = (rows: unknown[][]): ProcessedRows => {
   const firstRow = rows[0];
   if (looksLikeWrongHeaderRow(firstRow) && !looksLikeHeaderRow(firstRow)) {
     errors.push(
-      "The file header doesn't match the expected format. Required columns in order: First Name, Last Name, Party Name, Meal Selection (optional), Table (optional). Download the template for a working example.",
+      "The file header doesn't match the expected format. Required columns in order: First Name, Last Name, Party Name, Meal Selection (optional), Table, Allergies, Dietary Notes, RSVP (all optional). Download the template for a working example.",
     );
     return { data, errors };
   }

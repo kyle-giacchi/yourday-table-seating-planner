@@ -1,46 +1,41 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
+import { AppDataProvider } from '@/contexts/AppDataProvider';
 import { SeatingDataProvider } from '@/contexts/SeatingDataProvider';
 import { useSeatingData } from '@/contexts/SeatingDataContext';
 import { AssignmentProvider } from '@/contexts/AssignmentProvider';
+import { useAppData } from '@/contexts/AppDataContext';
 import { useTableAssignment } from '@/hooks/useTableAssignment';
-import { createMockGuest, createMockTable } from '@/test/helpers';
+import { createMockGuest, createMockTable, seedAppData } from '@/test/helpers';
 import type { Table, Guest } from '@/types/seating';
 
 const mockToast = vi.fn();
 let mockInitialTables: Table[] = [];
 let mockInitialGuests: Guest[] = [];
 
-vi.mock('@/contexts/AppDataContext', () => ({
-  useAppData: () => ({
-    initialTables: mockInitialTables,
-    initialGuests: mockInitialGuests,
-    initialAssets: [],
-    latestTables: mockInitialTables,
-    latestGuests: mockInitialGuests,
-    latestAssets: [],
-    updateSeatingSlice: vi.fn(),
-    updateAssetsSlice: vi.fn(),
-    dataVersion: 0,
-  }),
-}));
-
 vi.mock('@/hooks/use-toast', () => ({
   toast: (...args: unknown[]) => mockToast(...args),
   useToast: () => ({ toast: mockToast }),
 }));
 
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <SeatingDataProvider>
-    <AssignmentProvider>{children}</AssignmentProvider>
-  </SeatingDataProvider>
-);
+const wrapper = ({ children }: { children: React.ReactNode }) => {
+  seedAppData(mockInitialTables, mockInitialGuests);
+  return (
+    <AppDataProvider>
+      <SeatingDataProvider>
+        <AssignmentProvider>{children}</AssignmentProvider>
+      </SeatingDataProvider>
+    </AppDataProvider>
+  );
+};
 
 const setup = (tables: Table[], guests: Guest[] = []) => {
   mockInitialTables = tables;
   mockInitialGuests = guests;
-  return renderHook(() => ({ ...useTableAssignment(), ...useSeatingData() }), { wrapper });
+  return renderHook(() => ({ ...useTableAssignment(), ...useSeatingData(), ...useAppData() }), {
+    wrapper,
+  });
 };
 
 const seated = (n: number, prefix = 's') =>
@@ -69,10 +64,9 @@ describe('assignment module', () => {
     expect(tableGuestIds(result)).toEqual(['g1']);
     expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Guest assigned' }));
 
-    act(() => result.current.undoLastAssignment());
+    act(() => result.current.undo());
     expect(tableGuestIds(result)).toEqual([]);
     expect(result.current.seatingData.unassignedGuests.map((g) => g.id)).toEqual(['g1']);
-    expect(result.current.lastAssignment).toBeNull();
   });
 
   it('exceeds default → one shared modal; confirm assigns', async () => {
@@ -151,7 +145,7 @@ describe('assignment module', () => {
     expect(tableGuestIds(result, 0)).toEqual([]);
     expect(tableGuestIds(result, 1)).toEqual(['g1']);
 
-    act(() => result.current.undoLastAssignment());
+    act(() => result.current.undo());
     expect(tableGuestIds(result, 0)).toEqual(['g1']);
     expect(tableGuestIds(result, 1)).toEqual([]);
   });
@@ -188,6 +182,6 @@ describe('assignment module', () => {
 
     expect(ok).toBe(false);
     expect(mockToast).not.toHaveBeenCalled();
-    expect(result.current.lastAssignment).toBeNull();
+    expect(result.current.canUndo).toBe(false);
   });
 });

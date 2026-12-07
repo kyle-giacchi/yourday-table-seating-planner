@@ -5,6 +5,7 @@ import { useTableAssignment } from '@/hooks/useTableAssignment';
 import { useTableDimensions } from '../hooks/useTableDimensions';
 
 import type { CanvasPoint } from '../types';
+import { getCanvasKeyAction, clamp, DUPLICATE_OFFSET } from '../canvasKeys';
 import { TableShape } from './TableShape';
 import { SeatDots } from './SeatDots';
 import { TableInfoPill } from './TableInfoPill';
@@ -17,6 +18,15 @@ export interface SeatingTableProps {
   /** Coordinate transform from the viewport — converts screen coords to canvas coords. */
   screenToCanvas: (screenX: number, screenY: number, canvasRect: DOMRect) => CanvasPoint;
 }
+
+const pickTableTemplate = (t: Table) => ({
+  shape: t.shape,
+  capacity: t.capacity,
+  tableSize: t.tableSize,
+  commonUse: t.commonUse,
+  defaultChairs: t.defaultChairs,
+  maxChairs: t.maxChairs,
+});
 
 const PILL_FADE_DELAY = 2000;
 
@@ -34,6 +44,10 @@ const SeatingTableComponent = ({
     guestPositionColorMap,
     setManagementMode,
     pinAllPills,
+    updateTable,
+    removeTable,
+    addTable,
+    canvasDimensions,
   } = useSeating();
   const { dropOnTable } = useTableAssignment();
 
@@ -135,7 +149,26 @@ const SeatingTableComponent = ({
   // --- Keyboard handler for accessibility ---
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') {
+      const action = getCanvasKeyAction(e);
+      if (action) {
+        e.preventDefault();
+        if (action.type === 'delete') {
+          removeTable(table.id); // guests move to unassigned
+          selectTable(null);
+        } else if (action.type === 'duplicate') {
+          addTable({
+            ...pickTableTemplate(table),
+            guests: [],
+            x: clamp(table.x + DUPLICATE_OFFSET, canvasDimensions.width),
+            y: clamp(table.y + DUPLICATE_OFFSET, canvasDimensions.height),
+          });
+        } else {
+          updateTable(table.id, {
+            x: clamp(table.x + action.dx, canvasDimensions.width),
+            y: clamp(table.y + action.dy, canvasDimensions.height),
+          });
+        }
+      } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         handleTableClick();
       } else if (e.key === 'Escape') {
@@ -144,7 +177,7 @@ const SeatingTableComponent = ({
         selectTable(null);
       }
     },
-    [handleTableClick, selectTable],
+    [handleTableClick, selectTable, removeTable, addTable, updateTable, table, canvasDimensions],
   );
 
   // Build accessible label
@@ -172,6 +205,7 @@ const SeatingTableComponent = ({
     >
       {/* Floating info pill */}
       <TableInfoPill
+        tableId={table.id}
         tableNumber={table.tableNumber}
         tableName={tableName}
         guestCount={table.guests.length}

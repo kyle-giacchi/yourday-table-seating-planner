@@ -1,3 +1,4 @@
+import { seatingTotals } from '@/utils/seatingModel';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
@@ -51,15 +52,17 @@ export const CanvasToolbar = () => {
 
   const hasImage = backgroundImageState.backgroundImage !== null;
 
-  const assignedGuests = seatingData.tables.reduce((sum, t) => sum + t.guests.length, 0);
-  const totalGuests = assignedGuests + seatingData.unassignedGuests.length;
+  const { assigned: assignedGuests, total: totalGuests } = seatingTotals(
+    seatingData.tables,
+    seatingData.unassignedGuests,
+  );
   const totalTables = seatingData.tables.length;
 
   const setupLabel = hasImage ? 'Edit Image' : 'Upload Background';
   const SetupIcon = hasImage ? Pencil : ImagePlus;
 
   return (
-    <Card className="sticky top-16 z-30 mb-4">
+    <Card className="sticky top-16 z-30 mb-4 print:hidden">
       <CardContent className="px-4 py-2.5">
         <div className="flex items-center justify-between gap-4">
           {/* Zone 1 — Status */}

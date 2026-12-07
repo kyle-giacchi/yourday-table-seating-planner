@@ -1,8 +1,14 @@
 import { useMemo } from 'react';
 import type { Guest, Table } from '@/types/seating';
 import { partyKey } from '@/utils/partyUtils';
+import { isDeclined, withoutDeclined } from '@/utils/seatingModel';
+
+export const countPendingRsvps = (tables: Table[], guests: Guest[]): number =>
+  [...guests, ...tables.flatMap((t) => t.guests)].filter((g) => g.rsvpStatus === 'pending').length;
 
 export interface SummaryData {
+  pendingRsvps: number;
+  declinedGuests: number;
   totalGuests: number;
   assignedGuests: number;
   unassignedGuests: number;
@@ -12,8 +18,13 @@ export interface SummaryData {
   assignmentPercentage: number;
 }
 
-export const useSummaryData = (guests: Guest[], tables: Table[]): SummaryData => {
+export const useSummaryData = (allGuests: Guest[], allTables: Table[]): SummaryData => {
   return useMemo(() => {
+    const declinedGuests = [...allGuests, ...allTables.flatMap((t) => t.guests)].filter(
+      isDeclined,
+    ).length;
+    const pendingRsvps = countPendingRsvps(allTables, allGuests);
+    const { tables, guests } = withoutDeclined(allTables, allGuests);
     const assignedGuests = tables.reduce((sum, table) => sum + table.guests.length, 0);
     const unassignedGuests = guests.length;
     const totalGuests = assignedGuests + unassignedGuests;
@@ -49,6 +60,8 @@ export const useSummaryData = (guests: Guest[], tables: Table[]): SummaryData =>
       totalGuests > 0 ? Math.round((assignedGuests / totalGuests) * 100) : 0;
 
     return {
+      pendingRsvps,
+      declinedGuests,
       totalGuests,
       assignedGuests,
       unassignedGuests,
@@ -57,5 +70,5 @@ export const useSummaryData = (guests: Guest[], tables: Table[]): SummaryData =>
       totalParties,
       assignmentPercentage,
     };
-  }, [guests, tables]);
+  }, [allGuests, allTables]);
 };

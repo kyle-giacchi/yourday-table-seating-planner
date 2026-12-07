@@ -24,7 +24,7 @@ Subdirectories:
 
 ### Guest Management (`src/components/guest/`)
 
-- **GuestFormModal** / **GuestForm** -- add/edit individual guests
+- **GuestFormModal** / **GuestForm** -- add/edit individual guests; "Seating rules" section (keep apart / seat together, edit mode only)
 - **FileUploadModal** -- CSV/Excel upload with column mapping
 - **GuestGrid** / **GuestGridRow** -- grid display of all guests
 - **GuestStatsCard** -- statistics cards (total, assigned, meal breakdown)
@@ -73,12 +73,14 @@ See [theme-system.md](theme-system.md) for the full transition pipeline.
 
 ### Navigation (`src/components/navigation/`)
 
-- **TopNavbar** -- persistent top navigation bar (shows LoginButton or UserMenu/UpgradeBanner based on auth state)
+- **TopNavbar** -- persistent top navigation bar: page links, Undo/Redo, event switcher, restart (`print:hidden`)
+- **EventSwitcher** -- list/switch/create (blank or from template)/rename/delete events
 - **NavLink** -- navigation link component
 
 ### Table View (`src/components/table-view/`)
 
 - **TableCard** -- card representation of a table (drop target)
+- **ConstraintBadge** -- warning icon on a table that breaks a seating rule (table cards + canvas pill); logic in `contexts/seating/constraints.ts`
 - **PartyCard** -- party info within a table card
 - **UnassignedParties** -- list of parties not yet assigned
 
@@ -113,16 +115,15 @@ src/
       DataRepository.test.ts        # Repository unit tests
   contexts/
     AppDataProvider.tsx              # Subscribes to projectStore; cross-tab reload + flush on hide
-    SeatingDataProvider.tsx          # Tables + guests + assignments (composes hooks from seating/)
-    seating/                         # useEntityRefs, useSeatingOperations, useSeatingSyncEffects, types
+    SeatingDataProvider.tsx          # Tables + guests + assets (reads store; ops from seating/)
+    seating/                         # useSeatingOperations (store updaters)
     UIStateContext.tsx               # Selection, zoom, canvas dimensions
     RoomContext.tsx                  # Room layout, background, scale (pushes changes up)
-    AssignmentProvider.tsx           # assign/dropOnTable, the one CapacityModal, last-assignment undo
+    AssignmentProvider.tsx           # assign/dropOnTable, the one CapacityModal, Undo toast action
     MealOptionsContext.tsx           # Dynamic meal option list
     ColorThemeContext.tsx            # Theme color selection
   hooks/
     useSeating.ts                   # Unified hook (all 3 core contexts merged)
-    useEntityReducer.ts             # Generic CRUD reducer + setEntities for bulk replacement
     useTableAssignment.ts           # Context + hook for AssignmentProvider
     useCanvasControls.ts            # Zoom state and controls
     useCanvasDimensionsObserver.ts  # ResizeObserver for canvas element
@@ -185,8 +186,12 @@ src/
     room-setup/                     # /room-setup wizard (see docs/room-setup.md)
     guest/                          # Guest management components
     common/                         # Shared components (assignment panel, modals, etc.)
-    navigation/                     # TopNavbar, NavLink, ThemeColorPicker
+    navigation/                     # TopNavbar, EventSwitcher, NavLink, ThemeColorPicker
     table-view/                     # Card-based table view components
     banquet/                        # Banquet summary components (now client-computed; DemoSummaryGate)
     ui/                             # shadcn/ui primitives
 ```
+
+## Canvas keyboard editing
+
+A focused table or asset (`src/components/seating/canvasKeys.ts`): Delete/Backspace removes it (tables via `removeTable`, guests go unassigned), arrows nudge 2 px (Shift: 20 px), Ctrl/Cmd+D duplicates with a 24 px offset (tables copy shape/size, not guests). Keys from descendants (pill inputs/buttons) are ignored. The seating page has a Print button (`window.print()`); side panels and toolbars are `print:hidden`.

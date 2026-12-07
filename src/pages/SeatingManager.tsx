@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { Undo2, Ruler } from 'lucide-react';
+import { Printer, Ruler } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { UnifiedAssignmentPanel } from '@/components/common/UnifiedAssignmentPanel';
@@ -11,7 +11,6 @@ import { CoachMarkBanner } from '@/components/seating/CoachMarkBanner';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { useColumnHeightSync } from '@/hooks/useColumnHeightSync';
 import { useSeating } from '@/hooks/useSeating';
-import { useTableAssignment } from '@/hooks/useTableAssignment';
 import { startGuestDrag, startPartyDrag } from '@/utils/dragUtils';
 
 const SeatingManager = () => {
@@ -23,7 +22,6 @@ const SeatingManager = () => {
     backgroundImageState,
     isReferenceLocked,
   } = useSeating();
-  const { lastAssignment, undoLastAssignment } = useTableAssignment();
   const { unassignedGuests, tables } = seatingData;
   const navigate = useNavigate();
   const hasImage = !!backgroundImageState?.backgroundImage;
@@ -42,20 +40,23 @@ const SeatingManager = () => {
 
   return (
     <ErrorBoundary>
-      <div className="container mx-auto space-y-6 p-6">
+      <div className="seating-print-root container mx-auto space-y-6 p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold">Room Layout Planner</h1>
           </div>
-          {lastAssignment && (
-            <Button variant="outline" size="sm" onClick={undoLastAssignment} className="shrink-0">
-              <Undo2 className="mr-2 h-4 w-4" />
-              Undo last assignment
-            </Button>
-          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0 print:hidden"
+            onClick={() => window.print()}
+          >
+            <Printer className="mr-2 h-4 w-4" />
+            Print
+          </Button>
         </div>
         {scaleNotSet && (
-          <div className="border-warning/30 bg-warning/10 flex items-start justify-between gap-3 rounded-md border px-4 py-3 text-sm">
+          <div className="border-warning/30 bg-warning/10 flex items-start justify-between gap-3 rounded-md border px-4 py-3 text-sm print:hidden">
             <div className="flex items-start gap-2">
               <Ruler className="text-warning mt-0.5 h-4 w-4 shrink-0" />
               <div>
@@ -70,13 +71,18 @@ const SeatingManager = () => {
             </Button>
           </div>
         )}
-        <CoachMarkBanner visible={hasUnassigned && hasTables} />
+        <div className="print:hidden">
+          <CoachMarkBanner visible={hasUnassigned && hasTables} />
+        </div>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
-          <div ref={canvasRef} className="flex flex-col lg:col-span-3">
+          <div ref={canvasRef} className="flex flex-col lg:col-span-3 print:col-span-4">
             <CanvasToolbar />
             <SeatingCanvas />
           </div>
-          <div ref={rightColumnRef} className="flex min-h-0 flex-col overflow-hidden lg:col-span-1">
+          <div
+            ref={rightColumnRef}
+            className="flex min-h-0 flex-col overflow-hidden lg:col-span-1 print:hidden"
+          >
             <div className="mb-4 shrink-0">
               <ManagementModeToggle mode={managementMode} onModeChange={setManagementMode} />
             </div>

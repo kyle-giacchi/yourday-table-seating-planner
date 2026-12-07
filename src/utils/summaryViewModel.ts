@@ -199,8 +199,8 @@ export const buildSummaryViewModel = (
   const emptyTables = Math.max(0, summary.totalTables - tablesInUse);
 
   const overCapacityTables = tables
-    .filter((t) => t.guests.length > t.capacity)
-    .map((t) => ({ tableName: t.name, guests: t.guests.length, capacity: t.capacity }));
+    .filter((t) => t.guests.length > t.maxChairs)
+    .map((t) => ({ tableName: t.name, guests: t.guests.length, capacity: t.maxChairs }));
 
   const countAllergyGuests = (): number => {
     let count = 0;

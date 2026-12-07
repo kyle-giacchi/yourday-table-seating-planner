@@ -16,6 +16,20 @@ export interface SeatingModel {
 
 const seatedGuests = (model: SeatingModel): Guest[] => model.tables.flatMap((t) => t.guests);
 
+export const isDeclined = (g: Guest): boolean => g.rsvpStatus === 'declined';
+
+/** Tables and unassigned list with declined guests removed (they don't count toward anything). */
+export const withoutDeclined = (tables: Table[], guests: Guest[]) => ({
+  tables: tables.map((t) => ({ ...t, guests: t.guests.filter((g) => !isDeclined(g)) })),
+  guests: guests.filter((g) => !isDeclined(g)),
+});
+
+export const seatingTotals = (tables: Table[], unassigned: Guest[]) => {
+  const active = withoutDeclined(tables, unassigned);
+  const assigned = active.tables.reduce((sum, t) => sum + t.guests.length, 0);
+  return { assigned, total: assigned + active.guests.length };
+};
+
 /**
  * Canonical casing already used by any guest in the same party, so stored
  * `guest.party` values stay consistent. Falls back to the incoming string.
@@ -94,6 +108,8 @@ export const planAssignment = (
   if (!table) return null;
   const guestIds = guestsForMove(model, data)
     .filter((g) => !table.guests.some((s) => s.id === g.id))
+    // Never newly seat a declined guest; one already seated can still be moved.
+    .filter((g) => !(isDeclined(g) && model.unassignedGuests.some((u) => u.id === g.id)))
     .map((g) => g.id);
   if (guestIds.length === 0) return null;
   return { table, guestIds, capacity: checkCapacityStatus(table, guestIds.length) };

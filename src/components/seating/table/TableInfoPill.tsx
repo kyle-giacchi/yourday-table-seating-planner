@@ -1,7 +1,9 @@
 import React from 'react';
 import { Settings } from 'lucide-react';
+import { ConstraintBadge } from '@/components/table-view/ConstraintBadge';
 
 interface TableInfoPillProps {
+  tableId: string;
   tableNumber: number;
   tableName: string;
   guestCount: number;
@@ -21,6 +23,7 @@ const getCapacityColor = (guestCount: number, defaultChairs: number) => {
 };
 
 export const TableInfoPill = ({
+  tableId,
   tableNumber,
   tableName,
   guestCount,
@@ -57,6 +60,7 @@ export const TableInfoPill = ({
       <span className={capacityColor}>
         {guestCount}/{defaultChairs}
       </span>
+      <ConstraintBadge tableId={tableId} />
       <button
         className="hover:bg-accent cursor-pointer rounded p-0.5 transition-colors"
         onClick={onSettingsClick}

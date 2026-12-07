@@ -1,29 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React from 'react';
+import { AppDataProvider } from '@/contexts/AppDataProvider';
 import { SeatingDataProvider } from '@/contexts/SeatingDataProvider';
 import { useSeatingData } from '@/contexts/SeatingDataContext';
+import { seedAppData } from '@/test/helpers';
 
-const mockUpdateSeatingSlice = vi.fn();
-const mockUpdateAssetsSlice = vi.fn();
-
-vi.mock('@/contexts/AppDataContext', () => ({
-  useAppData: () => ({
-    initialTables: [],
-    initialGuests: [],
-    initialAssets: [],
-    latestTables: [],
-    latestGuests: [],
-    latestAssets: [],
-    updateSeatingSlice: mockUpdateSeatingSlice,
-    updateAssetsSlice: mockUpdateAssetsSlice,
-    dataVersion: 0,
-  }),
-}));
-
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <SeatingDataProvider>{children}</SeatingDataProvider>
-);
+const wrapper = ({ children }: { children: React.ReactNode }) => {
+  seedAppData();
+  return (
+    <AppDataProvider>
+      <SeatingDataProvider>{children}</SeatingDataProvider>
+    </AppDataProvider>
+  );
+};
 
 describe('SeatingDataProvider — assets slice', () => {
   beforeEach(() => {

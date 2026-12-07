@@ -1,0 +1,14 @@
+{
+  "name": "YourDay — Table & Seating Planner",
+  "short_name": "YourDay",
+  "description": "Visual room layout and seating planner for weddings, galas, and events.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#6366f1",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/favicon.png", "sizes": "512x512", "type": "image/jpeg" }
+  ]
+}

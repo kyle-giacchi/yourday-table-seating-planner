@@ -1,5 +1,5 @@
 import React from 'react';
-import { Users, Table2, Armchair, UsersRound, Utensils } from 'lucide-react';
+import { Users, Table2, Armchair, UsersRound, Utensils, MailQuestion } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { SummaryViewModel } from '@/utils/summaryViewModel';
 
@@ -54,7 +54,13 @@ const KpiCard = ({
   </div>
 );
 
-export const SummaryKpiRow = ({ vm }: { vm: SummaryViewModel }) => {
+export const SummaryKpiRow = ({
+  vm,
+  pendingRsvps = 0,
+}: {
+  vm: SummaryViewModel;
+  pendingRsvps?: number;
+}) => {
   const {
     summary,
     utilization,
@@ -65,7 +71,7 @@ export const SummaryKpiRow = ({ vm }: { vm: SummaryViewModel }) => {
     emptyTables,
   } = vm;
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
       <KpiCard
         icon={Users}
         label="Total Guests"
@@ -106,6 +112,12 @@ export const SummaryKpiRow = ({ vm }: { vm: SummaryViewModel }) => {
         value={`${mealCompletionPercentage}%`}
         sub={`${summary.totalGuests - (summary.foodSummary.find((f) => f.mealType === 'Unassigned')?.count ?? 0)} of ${summary.totalGuests} guests`}
         progress={mealCompletionPercentage}
+      />
+      <KpiCard
+        icon={MailQuestion}
+        label="Pending RSVPs"
+        value={pendingRsvps.toString()}
+        sub={pendingRsvps === 1 ? 'guest yet to respond' : 'guests yet to respond'}
       />
     </div>
   );

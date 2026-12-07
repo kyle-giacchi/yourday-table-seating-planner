@@ -196,7 +196,7 @@ export const SeatingCanvas = () => {
   return (
     <>
       <div className="relative">
-        <div className="absolute top-4 right-4 z-40 flex gap-2">
+        <div className="absolute top-4 right-4 z-40 flex gap-2 print:hidden">
           <ZoomPanControls onResetPan={() => resetView()} />
         </div>
 

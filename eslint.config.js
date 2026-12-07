@@ -20,6 +20,12 @@ const noRepoWrites = {
   message: 'Persist via useAppData() / the project store, not the repository (invariant 5).',
 };
 
+const noRawUpdateData = {
+  selector: "Identifier[name='updateData']",
+  message:
+    'Write seating data through the useSeatingData() operations, not raw updateData (invariant 5).',
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -105,7 +111,13 @@ export default tseslint.config(
   {
     files: ['src/components/**/*.{ts,tsx}', 'src/pages/**/*.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': ['error', noRawLocalStorage, noRawSetData, noRepoWrites],
+      'no-restricted-syntax': [
+        'error',
+        noRawLocalStorage,
+        noRawSetData,
+        noRepoWrites,
+        noRawUpdateData,
+      ],
     },
   },
   // Page containers + top-level panels legitimately branch on mode / stage /
